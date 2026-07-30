@@ -1,0 +1,64 @@
+/**
+ * 丸いマグネット（オブジェクト）1 個の見た目。
+ * 置き場・週表示・月表示で同じ部品を使う。
+ */
+
+import { colorName } from '../store/soa.js';
+import { el } from '../util/dom.js';
+
+/**
+ * @param {object} spec
+ * @param {string} spec.emoji
+ * @param {string} [spec.label]
+ * @param {number} [spec.color] パレット番号
+ * @param {'sm'|'md'|'lg'} [spec.size]
+ * @param {boolean} [spec.done]
+ * @param {boolean} [spec.showLabel]
+ * @param {boolean} [spec.selected]
+ * @param {'button'|'div'} [spec.tag]
+ * @param {Record<string, string|number>} [spec.dataset]
+ * @param {string} [spec.className]
+ * @returns {HTMLElement}
+ */
+export function renderToken(spec) {
+  const size = spec.size || 'md';
+  const name = colorName(spec.color || 0);
+  const showLabel = spec.showLabel !== false && !!spec.label;
+  const tag = spec.tag || 'div';
+
+  const classes = ['token', `token--${size}`];
+  if (spec.done) classes.push('is-done');
+  if (spec.selected) classes.push('is-selected');
+  if (spec.className) classes.push(spec.className);
+
+  const attrs = {
+    class: classes.join(' '),
+    style: { '--token-color': `var(--c-${name})` },
+    dataset: { color: name, ...(spec.dataset || {}) },
+    'aria-label': spec.label ? `${spec.label}` : spec.emoji,
+  };
+  if (tag === 'button') {
+    attrs.type = 'button';
+    attrs['aria-pressed'] = spec.selected ? 'true' : 'false';
+  }
+
+  return el(
+    tag,
+    attrs,
+    el('span', { class: 'token__emoji', text: spec.emoji, 'aria-hidden': 'true' }),
+    showLabel ? el('span', { class: 'token__label', text: spec.label }) : null,
+    spec.done ? el('span', { class: 'token__check', text: '✓', 'aria-hidden': 'true' }) : null
+  );
+}
+
+/**
+ * ドラッグ中に指へ追従させる複製。
+ * @param {HTMLElement} node
+ */
+export function cloneForGhost(node) {
+  const clone = /** @type {HTMLElement} */ (node.cloneNode(true));
+  clone.removeAttribute('data-drag-source');
+  clone.removeAttribute('id');
+  clone.classList.remove('is-selected');
+  return clone;
+}

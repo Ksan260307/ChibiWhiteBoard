@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>ちびボード｜こんしゅうのよてい</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="description" content="こどもの よていを 丸いマグネットで はりつけて かんりする ボード" />
+    <meta name="theme-color" content="#EFE7DE" />
+    <meta name="color-scheme" content="light" />
+
+    <!-- iPad の「ホーム画面に追加」でアプリのように開くための指定 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="ちびボード" />
+    <link rel="apple-touch-icon" href="assets/icons/icon-180.png" />
+    <link rel="icon" href="assets/icons/icon-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="monthtag" id="month-tag" aria-label="ひょうじちゅうの つき">
+          <span class="monthtag__num">-</span><span class="monthtag__unit">がつ</span>
+        </div>
+
+        <div class="topbar__center">
+          <div class="kids" id="kids"></div>
+          <p class="topbar__range" id="range"></p>
+        </div>
+
+        <div class="topbar__actions">
+          <button type="button" class="iconbtn" data-action="prev" aria-label="まえ">‹</button>
+          <button type="button" class="pillbtn" data-action="today">きょう</button>
+          <button type="button" class="iconbtn" data-action="next" aria-label="つぎ">›</button>
+          <button type="button" class="pillbtn" data-action="mode" id="btn-mode">つき</button>
+          <button type="button" class="iconbtn" data-action="settings" aria-label="せってい">⚙</button>
+        </div>
+      </header>
+
+      <main class="board">
+        <span class="board__clip board__clip--tl" aria-hidden="true"></span>
+        <span class="board__clip board__clip--tr" aria-hidden="true"></span>
+        <span class="board__clip board__clip--bl" aria-hidden="true"></span>
+        <span class="board__clip board__clip--br" aria-hidden="true"></span>
+
+        <h1 class="board__title" id="board-title">
+          <span class="board__star" aria-hidden="true">★</span>
+          <span id="board-title-text">こんしゅうのよてい</span>
+          <span class="board__star" aria-hidden="true">★</span>
+        </h1>
+
+        <div class="board__view" id="board"></div>
+      </main>
+
+      <footer class="tray" id="tray"></footer>
+    </div>
+
+    <div class="banner" id="banner" role="status" hidden></div>
+    <div class="toast" id="toast" role="status" hidden></div>
+
+    <noscript>
+      <p style="padding: 2rem; font-size: 1.2rem">
+        このアプリは JavaScript がひつようです。Safari の設定で JavaScript を有効にしてください。
+      </p>
+    </noscript>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
