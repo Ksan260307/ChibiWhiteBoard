@@ -260,6 +260,26 @@ describe('crypto: createCipher', () => {
     await expect(cipher.decrypt(`${CIPHER_PREFIX}a.b`)).toReject(/復号できません/);
   });
 
+  it('一度きりの失敗のあとは作り直せる', async () => {
+    requireWebCrypto();
+    let fail = true;
+    const flaky = {
+      async get() {
+        if (fail) {
+          fail = false;
+          throw new Error('一時的な失敗');
+        }
+        return null;
+      },
+      async set() {},
+      async clear() {},
+    };
+    const first = await createCipher({ keyStore: flaky });
+    expect(first.mode).toBe('plain');
+    const second = await createCipher({ keyStore: flaky });
+    expect(second.mode).toBe('encrypted');
+  });
+
   it('clearKey で鍵を消せる', async () => {
     requireWebCrypto();
     const store = createMemoryKeyStore();

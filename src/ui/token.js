@@ -31,11 +31,12 @@ export function renderToken(spec) {
   if (spec.selected) classes.push('is-selected');
   if (spec.className) classes.push(spec.className);
 
+  const base = spec.label ? spec.label : spec.emoji;
   const attrs = {
     class: classes.join(' '),
     style: { '--token-color': `var(--c-${name})` },
     dataset: { color: name, ...(spec.dataset || {}) },
-    'aria-label': spec.label ? `${spec.label}` : spec.emoji,
+    'aria-label': spec.done ? `${base}（できた）` : base,
   };
   if (tag === 'button') {
     attrs.type = 'button';

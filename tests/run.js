@@ -21,6 +21,8 @@ import './render-week.test.js';
 import './render-month.test.js';
 import './editor.test.js';
 import './ui-parts.test.js';
+import './theme.test.js';
+import './css-density.test.js';
 
 const summary = document.getElementById('summary');
 const failures = document.getElementById('failures');

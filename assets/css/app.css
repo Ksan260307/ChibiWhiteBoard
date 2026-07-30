@@ -19,7 +19,7 @@
   --c-mauve: #cbb0c4;
   --c-taupe: #c9bcb0;
 
-  /* --- 地の色 --- */
+  /* --- 地の色（テーマで差し替わる。既定 = ベージュ） --- */
   --bg: #efe7de;
   --bg-2: #e6dcd1;
   --board: #fdfcfa;
@@ -30,9 +30,11 @@
   --ink: #5c554e;
   --ink-soft: #93897d;
   --ink-faint: #b8ada0;
+  --glow-1: #f6f0e8;
+  --glow-2: #ece2d6;
+  --accent: #d9b26a;
   --sat: #eef2f6; /* 土曜の地色 */
   --sun: #fbeef0; /* 日曜の地色 */
-  --accent: #d9b26a;
   --danger: #cf8f8b;
 
   /* --- 大きさ --- */
@@ -49,6 +51,162 @@
 
   --font: 'Hiragino Maru Gothic ProN', 'ヒラギノ丸ゴ ProN W4', 'Hiragino Sans', 'Yu Gothic',
     'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* 絵文字は必ずカラー絵文字フォントを先に当てる。
+     日本語フォントを先に置くと ⚽ ⚾ などが「白黒の字」として描かれ、
+     真っ黒な丸に見えてしまう（Windows で発生）。 */
+  --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Twemoji Mozilla',
+    'EmojiOne Color', 'Android Emoji', sans-serif;
+}
+
+/* ============================================================
+   テーマ（10 種類）
+   <html data-theme="..."> で切り替える。soa.js の THEMES と 1:1。
+   どれも「くすみ色」に寄せ、ボードは白のままにして予定が読みやすいようにする。
+   ============================================================ */
+
+[data-theme='sakura'] {
+  --bg: #f2e6e7;
+  --bg-2: #ead8da;
+  --board: #fffcfc;
+  --frame: #f7eced;
+  --frame-2: #eedde0;
+  --line: #ebdadd;
+  --line-soft: #f5ebec;
+  --ink: #5f5153;
+  --ink-soft: #96868a;
+  --ink-faint: #bcacb0;
+  --glow-1: #faeef0;
+  --glow-2: #eddadd;
+  --accent: #d98ca0;
+}
+
+[data-theme='sky'] {
+  --bg: #e4ebf1;
+  --bg-2: #d6e1ea;
+  --board: #fbfdff;
+  --frame: #ebf1f6;
+  --frame-2: #dae4ec;
+  --line: #d9e3eb;
+  --line-soft: #ebf1f6;
+  --ink: #4e5760;
+  --ink-soft: #808d99;
+  --ink-faint: #a8b6c1;
+  --glow-1: #eef4f9;
+  --glow-2: #dae5ee;
+  --accent: #7fa5c4;
+}
+
+[data-theme='sage'] {
+  --bg: #e6ebe2;
+  --bg-2: #d8e0d2;
+  --board: #fcfdfb;
+  --frame: #edf1ea;
+  --frame-2: #dce4d6;
+  --line: #dce3d6;
+  --line-soft: #edf2e9;
+  --ink: #525a4d;
+  --ink-soft: #858e7d;
+  --ink-faint: #adb6a4;
+  --glow-1: #f0f4ec;
+  --glow-2: #dbe3d4;
+  --accent: #8fae7c;
+}
+
+[data-theme='lavender'] {
+  --bg: #e9e5f0;
+  --bg-2: #dcd6e8;
+  --board: #fdfcff;
+  --frame: #f0edf6;
+  --frame-2: #e0daec;
+  --line: #dfd9eb;
+  --line-soft: #f0ecf7;
+  --ink: #565064;
+  --ink-soft: #8a8399;
+  --ink-faint: #b2abc1;
+  --glow-1: #f2eff8;
+  --glow-2: #ded8ea;
+  --accent: #9c8dc4;
+}
+
+[data-theme='cream'] {
+  --bg: #f3eddc;
+  --bg-2: #ebe2cb;
+  --board: #fffef9;
+  --frame: #f7f2e4;
+  --frame-2: #ede5d0;
+  --line: #eae1cc;
+  --line-soft: #f5f0e1;
+  --ink: #5c563f;
+  --ink-soft: #928b6e;
+  --ink-faint: #b9b294;
+  --glow-1: #fbf6e7;
+  --glow-2: #ece3cd;
+  --accent: #cfa94f;
+}
+
+[data-theme='mint'] {
+  --bg: #e1ede9;
+  --bg-2: #d2e2dc;
+  --board: #fafefc;
+  --frame: #e9f2ef;
+  --frame-2: #d7e5e0;
+  --line: #d6e4de;
+  --line-soft: #e9f3ef;
+  --ink: #4c5a55;
+  --ink-soft: #7d8f89;
+  --ink-faint: #a5b7b1;
+  --glow-1: #ecf5f2;
+  --glow-2: #d4e3dd;
+  --accent: #6faf9b;
+}
+
+[data-theme='gray'] {
+  --bg: #eaeaea;
+  --bg-2: #dedede;
+  --board: #fdfdfd;
+  --frame: #f1f1f1;
+  --frame-2: #e2e2e2;
+  --line: #e0e0e0;
+  --line-soft: #efefef;
+  --ink: #55555a;
+  --ink-soft: #8a8a90;
+  --ink-faint: #b3b3b8;
+  --glow-1: #f4f4f4;
+  --glow-2: #e0e0e0;
+  --accent: #9aa0ae;
+}
+
+[data-theme='terracotta'] {
+  --bg: #f1e4dc;
+  --bg-2: #e8d5c9;
+  --board: #fffcfa;
+  --frame: #f6ebe4;
+  --frame-2: #ebdbd1;
+  --line: #e9d9cd;
+  --line-soft: #f4eae3;
+  --ink: #60524a;
+  --ink-soft: #97857a;
+  --ink-faint: #bcaa9f;
+  --glow-1: #faeee6;
+  --glow-2: #ead7cb;
+  --accent: #c98a63;
+}
+
+[data-theme='mocha'] {
+  --bg: #e9e1da;
+  --bg-2: #dcd1c8;
+  --board: #fcfaf8;
+  --frame: #efe8e1;
+  --frame-2: #e1d7ce;
+  --line: #dfd5cb;
+  --line-soft: #efe8e1;
+  --ink: #544a42;
+  --ink-soft: #8a7e74;
+  --ink-faint: #b2a69b;
+  --glow-1: #f3ece5;
+  --glow-2: #ded3ca;
+  --accent: #a98a6b;
 }
 
 * {
@@ -65,8 +223,8 @@ body {
   font-family: var(--font);
   color: var(--ink);
   background: var(--bg);
-  background-image: radial-gradient(circle at 20% 10%, #f6f0e8 0%, transparent 55%),
-    radial-gradient(circle at 85% 85%, #ece2d6 0%, transparent 50%);
+  background-image: radial-gradient(circle at 20% 10%, var(--glow-1) 0%, transparent 55%),
+    radial-gradient(circle at 85% 85%, var(--glow-2) 0%, transparent 50%);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -318,14 +476,20 @@ input {
 .week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* minmax(0, 1fr) が無いと、行が中身の高さまで伸びてボードの枠を突き抜ける
+     （土日の地色と丸が下にはみ出す原因だった）。height:100% だけでは足りない。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: clamp(3px, 0.6vw, 8px);
   height: 100%;
+  overflow: hidden;
 }
 
 .week__col {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   border-radius: var(--radius-md);
   background: transparent;
 }
@@ -342,11 +506,15 @@ input {
   flex-direction: column;
   align-items: center;
   gap: 0;
-  padding: clamp(2px, 0.6vh, 6px) 0 clamp(3px, 0.7vh, 7px);
+  padding: clamp(3px, 0.8vh, 8px) 0 clamp(3px, 0.7vh, 7px);
   border-bottom: 2px solid var(--line);
 }
 
+/* 「きょう」の囲み線がふりがなに重ならないよう、日付自身に余白を持たせる。
+   囲みは inset:0 でこの余白の外周をなぞる。 */
 .week__date {
+  padding: 1px 10px 2px;
+  margin-bottom: 3px;
   font-size: clamp(20px, 3.2vw, 36px);
   font-weight: 700;
   line-height: 1.05;
@@ -387,7 +555,7 @@ input {
 .week__col.is-today .week__date::after {
   content: '';
   position: absolute;
-  inset: -3px -8px;
+  inset: 0;
   border: 2px solid var(--accent);
   border-radius: 999px;
   pointer-events: none;
@@ -399,17 +567,94 @@ input {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(3px, 0.7vh, 8px);
+  gap: var(--stack-gap);
   padding: clamp(4px, 1vh, 10px) 2px;
   overflow-y: auto;
   overflow-x: hidden;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   scrollbar-width: none;
   transition: background 0.15s ease;
+
+  /* 置いた数に応じてマグネットを縮め、10 個までは 1 画面に収める。
+       --fit    … 横幅から決まる大きさに対する倍率
+       --fit-h  … 縦の取り分（横に広く縦が短い画面では、こちらが効く）
+       --fit-cap … 実測から JS が入れる上限（board-week.js の fitWeekTokens）
+     3 つの min() を採るので、どの向き・どの画面比でも枠から出ない。 */
+  --fit: 1;
+  --fit-h: 11vh;
+  --stack-gap: clamp(3px, 0.7vh, 8px);
 }
 
 .week__cell::-webkit-scrollbar {
   display: none;
+}
+
+.week__cell[data-count='1'] {
+  --fit-h: 30vh;
+}
+.week__cell[data-count='2'] {
+  --fit-h: 20vh;
+}
+.week__cell[data-count='3'] {
+  --fit-h: 14vh;
+}
+.week__cell[data-count='4'] {
+  --fit-h: 11vh;
+}
+.week__cell[data-count='5'] {
+  --fit: 0.9;
+  --fit-h: 8.4vh;
+}
+.week__cell[data-count='6'] {
+  --fit: 0.78;
+  --fit-h: 7vh;
+}
+.week__cell[data-count='7'] {
+  --fit: 0.66;
+  --fit-h: 5.9vh;
+  --stack-gap: clamp(2px, 0.5vh, 6px);
+}
+.week__cell[data-count='8'] {
+  --fit: 0.58;
+  --fit-h: 5.1vh;
+  --stack-gap: clamp(2px, 0.5vh, 6px);
+}
+.week__cell[data-count='9'] {
+  --fit: 0.51;
+  --fit-h: 4.5vh;
+  --stack-gap: clamp(2px, 0.4vh, 5px);
+}
+.week__cell[data-count='10'] {
+  --fit: 0.45;
+  --fit-h: 4vh;
+  --stack-gap: clamp(2px, 0.4vh, 5px);
+}
+
+.week__cell .token {
+  --size: min(calc(var(--token-md) * var(--fit)), var(--fit-h), var(--fit-cap, 100vmax));
+}
+
+/* 小さくなったらラベルは畳んで、絵文字を大きく見せる */
+.week__cell[data-count='7'] .token__label,
+.week__cell[data-count='8'] .token__label,
+.week__cell[data-count='9'] .token__label,
+.week__cell[data-count='10'] .token__label {
+  display: none;
+}
+
+.week__cell[data-count='7'] .token__emoji,
+.week__cell[data-count='8'] .token__emoji,
+.week__cell[data-count='9'] .token__emoji,
+.week__cell[data-count='10'] .token__emoji {
+  font-size: calc(var(--size) * 0.62);
+}
+
+/* 画面が低くて縦 1 列に入らないときだけ、折り返して並べる
+   （board-week.js の fitWeekTokens が付ける） */
+.week__cell.is-wrap {
+  flex-flow: row wrap;
+  align-content: flex-start;
+  justify-content: center;
 }
 
 .week__cell.is-drop-hover {
@@ -523,15 +768,22 @@ input {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
+  justify-content: center;
   gap: 2px;
   min-height: 0;
   overflow: hidden;
 }
 
+/* 「+n」は隠れている数。セルをタップすると週表示に切り替わって全部見える。 */
 .month__more {
-  font-size: clamp(9px, 1.1vw, 12px);
-  color: var(--ink-faint);
   align-self: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--frame-2);
+  color: var(--ink-soft);
+  font-size: clamp(9px, 1.1vw, 12px);
+  font-weight: 700;
+  line-height: 1.5;
 }
 
 /* ============================================================
@@ -575,6 +827,7 @@ input {
 }
 
 .token__emoji {
+  font-family: var(--font-emoji);
   font-size: calc(var(--size) * 0.42);
   line-height: 1.05;
   filter: drop-shadow(0 1px 1px rgba(92, 85, 78, 0.18));
@@ -801,6 +1054,7 @@ input {
 
 .editor__emoji {
   min-height: var(--tap);
+  font-family: var(--font-emoji);
   font-size: 26px;
   border-radius: var(--radius-sm);
   border: 2px solid var(--line-soft);
@@ -828,6 +1082,7 @@ input {
   width: 5em;
   min-height: var(--tap);
   padding: 6px 10px;
+  font-family: var(--font-emoji);
   font-size: 24px;
   text-align: center;
   border: 2px solid var(--line);
@@ -1010,9 +1265,84 @@ input {
   margin-bottom: 10px;
 }
 
+/* テーマ見本。ボタン自身に data-theme を付けてあるので、
+   中の色はそのテーマの変数がそのまま効く（見本と実物が必ず一致する）。 */
+.settings__themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 8px;
+}
+
+.settings__theme {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  background-image: radial-gradient(circle at 25% 15%, var(--glow-1) 0%, transparent 60%);
+}
+
+.settings__theme.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent) inset;
+}
+
+.settings__theme-chips {
+  display: flex;
+  gap: 4px;
+}
+
+.settings__theme-chip {
+  flex: 1 1 0;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.settings__theme-chip--board {
+  background: var(--board);
+  border: 1px solid var(--line);
+}
+
+.settings__theme-chip--frame {
+  background: var(--frame-2);
+}
+
+.settings__theme-chip--accent {
+  background: var(--accent);
+}
+
+.settings__theme-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: center;
+}
+
 /* ============================================================
    お知らせ
    ============================================================ */
+
+/* hidden 属性を必ず効かせる。
+   ブラウザ既定の [hidden]{display:none} は .toast{display:flex} に負けるため、
+   これが無いと「空の黒い丸」が置き場の上に出たままになる。 */
+.banner[hidden],
+.toast[hidden] {
+  display: none;
+}
+
+/* お知らせは画面に浮くので、ボタン以外では指を受け取らない
+   （置き場や日付タップを邪魔しないため） */
+.banner,
+.toast {
+  pointer-events: none;
+}
+
+.banner button,
+.toast button {
+  pointer-events: auto;
+}
 
 .banner {
   position: fixed;

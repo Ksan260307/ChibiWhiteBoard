@@ -19,17 +19,21 @@
 
 import {
   ALL_KIDS,
+  DEFAULT_THEME,
   MAX_PER_DAY,
   PALETTE_SIZE,
   SCHEMA_VERSION,
   TABLE_NAMES,
   TABLE_SPECS,
+  VIEW_MODES,
+  VIEW_WEEK,
   WEEK_START_MONDAY,
   WEEK_START_SUNDAY,
   allocRow,
   compactOrder,
   createDb,
   dayKey,
+  isThemeId,
   normalizeEmoji,
   normalizeKidName,
   normalizeLabel,
@@ -62,6 +66,10 @@ export function toJSON(db) {
       activeKidId: db.settings.activeKidId,
       boardTitle: db.settings.boardTitle,
       showLabels: !!db.settings.showLabels,
+      theme: db.settings.theme,
+      viewMode: db.settings.viewMode,
+      selectedStickerId: db.settings.selectedStickerId,
+      lastColor: db.settings.lastColor,
     },
     nextId: { kid: db.nextId.kid, sticker: db.nextId.sticker, place: db.nextId.place },
   };
@@ -290,6 +298,11 @@ export function fromJSON(raw, warnings = []) {
       ? settings.boardTitle.trim().slice(0, 16)
       : 'こんしゅうのよてい';
   db.settings.showLabels = settings.showLabels === undefined ? true : !!settings.showLabels;
+  db.settings.theme = isThemeId(settings.theme) ? settings.theme : DEFAULT_THEME;
+  db.settings.viewMode = VIEW_MODES.includes(settings.viewMode) ? settings.viewMode : VIEW_WEEK;
+  const selected = toInt(settings.selectedStickerId);
+  db.settings.selectedStickerId = stickerIds.has(selected) ? selected : 0;
+  db.settings.lastColor = clampIndex(settings.lastColor);
 
   db.rev = 0;
   return db;

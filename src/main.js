@@ -6,18 +6,23 @@
  */
 
 import {
+  DEFAULT_THEME,
   activeKidId,
   addKid,
   clearDay,
+  isThemeId,
   listPlacements,
   listStickers,
   movePlacement,
   placeSticker,
   removePlacement,
+  selectedStickerId,
   setActiveKid,
+  setSelectedSticker,
+  setViewMode,
   togglePlaceDone,
 } from './store/soa.js';
-import { createPersistence } from './store/persist.js';
+import { createPersistence, readCachedTheme, watchExternalChanges } from './store/persist.js';
 import { renderKids } from './ui/kids.js';
 import { renderTray } from './ui/tray.js';
 import { renderWeek, weekMonthText, weekRangeText } from './ui/board-week.js';
@@ -58,6 +63,23 @@ let dragController = null;
 /** 直前に長押しで空にした日（もどす用） */
 let lastCleared = null;
 let toastTimer = null;
+/** 最後に描いたときの「きょう」。日付が変わったら描き直す。 */
+let renderedToday = 0;
+
+/* ------------------------------------------------------------------ *
+ * テーマ
+ * ------------------------------------------------------------------ */
+
+/**
+ * 配色を <html> に反映する。
+ * @param {string} themeId
+ */
+function applyTheme(themeId) {
+  document.documentElement.dataset.theme = isThemeId(themeId) ? themeId : DEFAULT_THEME;
+}
+
+// 復号を待たずに当てる（起動時に色がチラつかないように）
+applyTheme(readCachedTheme() || DEFAULT_THEME);
 
 /* ------------------------------------------------------------------ *
  * 描画
@@ -76,6 +98,9 @@ function boardView() {
 
 function render() {
   view.kidId = activeKidId(db);
+  view.selectedStickerId = selectedStickerId(db);
+  renderedToday = todayDay();
+  applyTheme(db.settings.theme);
   const bv = boardView();
 
   renderKids(db, { kidId: view.kidId }, dom.kids);
@@ -101,6 +126,17 @@ function save() {
   if (persistence) persistence.scheduleSave(db);
 }
 
+/**
+ * 置き場の選択を DB に持たせる（次に開いたときも選び直さなくていい）。
+ * ドラッグの状態機械にも同じ値を渡して食い違いを防ぐ。
+ * @param {number} id
+ */
+function setSelection(id) {
+  setSelectedSticker(db, id);
+  if (dragController) dragController.dispatch({ type: 'select', stickerId: selectedStickerId(db) });
+  save();
+}
+
 /* ------------------------------------------------------------------ *
  * お知らせ
  * ------------------------------------------------------------------ */
@@ -111,6 +147,12 @@ function save() {
  */
 function toast(message, action) {
   if (toastTimer) clearTimeout(toastTimer);
+  // 中身が無いお知らせは出さない（空の丸が浮いて見えるだけなので）
+  if (!message && !action) {
+    dom.toast.hidden = true;
+    dom.toast.textContent = '';
+    return;
+  }
   dom.toast.textContent = '';
   dom.toast.appendChild(el('span', { text: message }));
   if (action) {
@@ -128,6 +170,11 @@ function toast(message, action) {
  * @param {string} message
  */
 function banner(message) {
+  if (!message) {
+    dom.banner.hidden = true;
+    dom.banner.textContent = '';
+    return;
+  }
   dom.banner.textContent = '';
   dom.banner.appendChild(el('span', { text: message }));
   dom.banner.appendChild(
@@ -155,12 +202,12 @@ function banner(message) {
 function handleAction(action) {
   switch (action.type) {
     case 'selectSticker':
-      view.selectedStickerId = action.stickerId;
+      setSelection(action.stickerId);
       render();
       break;
 
     case 'deselect':
-      view.selectedStickerId = 0;
+      setSelection(0);
       render();
       break;
 
@@ -204,8 +251,9 @@ function handleAction(action) {
       break;
 
     case 'openDay':
+      // 月表示で日をタップ → その週の週表示へ（「+n」で隠れた分もここで見える）
       if (view.mode === 'month') {
-        view.mode = 'week';
+        setMode('week');
         view.anchorDay = action.day;
         render();
       }
@@ -264,15 +312,11 @@ function openEditor(stickerId) {
     stickerId,
     kidId: view.kidId,
     onDone: (id) => {
-      view.selectedStickerId = id;
-      if (dragController) dragController.dispatch({ type: 'select', stickerId: id });
-      save();
+      setSelection(id);
       render();
     },
     onDelete: () => {
-      view.selectedStickerId = 0;
-      if (dragController) dragController.dispatch({ type: 'select', stickerId: 0 });
-      save();
+      setSelection(0);
       render();
     },
   });
@@ -282,14 +326,14 @@ function openSettingsPanel() {
   openSettings({
     db,
     storageMode: persistence ? persistence.mode : 'unknown',
+    onTheme: applyTheme,
     onChange: () => {
       save();
       render();
     },
     onReplaceDb: (next) => {
       db = next;
-      view.selectedStickerId = 0;
-      view.kidId = activeKidId(db);
+      adoptDb();
       if (persistence) persistence.saveNow(db);
       render();
     },
@@ -311,6 +355,27 @@ function step(delta) {
   render();
 }
 
+/**
+ * 表示モードを変える。次に開いたときも同じ画面から始まる。
+ * @param {'week'|'month'} mode
+ */
+function setMode(mode) {
+  view.mode = mode;
+  setViewMode(db, mode);
+  save();
+}
+
+/**
+ * 読み込んだ / 差し替えた DB を画面の状態に取り込む。
+ */
+function adoptDb() {
+  view.kidId = activeKidId(db);
+  view.selectedStickerId = selectedStickerId(db);
+  view.mode = db.settings.viewMode === 'month' ? 'month' : 'week';
+  applyTheme(db.settings.theme);
+  if (dragController) dragController.dispatch({ type: 'select', stickerId: view.selectedStickerId });
+}
+
 function onClick(event) {
   const node = event.target.closest && event.target.closest('[data-action]');
   if (!node) return;
@@ -322,7 +387,7 @@ function onClick(event) {
     view.anchorDay = todayDay();
     render();
   } else if (action === 'mode') {
-    view.mode = view.mode === 'week' ? 'month' : 'week';
+    setMode(view.mode === 'week' ? 'month' : 'week');
     render();
   } else if (action === 'settings') openSettingsPanel();
   else if (action === 'add-sticker') openEditor();
@@ -330,7 +395,7 @@ function onClick(event) {
     const id = addKid(db, {});
     if (id) {
       setActiveKid(db, id);
-      view.selectedStickerId = 0;
+      setSelection(0);
       save();
       render();
       toast('こどもを ふやしました。なまえは せっていから かえられます');
@@ -340,9 +405,7 @@ function onClick(event) {
   } else if (action === 'select-kid') {
     const kidId = Number(node.dataset.kidId);
     if (setActiveKid(db, kidId)) {
-      view.selectedStickerId = 0;
-      if (dragController) dragController.dispatch({ type: 'select', stickerId: 0 });
-      save();
+      setSelection(0);
       render();
     }
   }
@@ -351,6 +414,31 @@ function onClick(event) {
 /* ------------------------------------------------------------------ *
  * 起動
  * ------------------------------------------------------------------ */
+
+/**
+ * 保存されている内容を読み直して画面に反映する。
+ * 自分の保存直後には呼ばれない（storage イベントは他のウィンドウの書き込みだけ）。
+ */
+let reloading = false;
+async function reloadIfChanged() {
+  if (!persistence || reloading) return;
+  if (persistence.hasPending) return; // 自分の変更が未保存なら上書きしない
+  // ドラッグ中に描き直すと、つまんでいた要素が消えて指を追えなくなる
+  if (dragController && dragController.state.phase !== 'idle') return;
+  reloading = true;
+  try {
+    const result = await persistence.load();
+    if (result.status === 'loaded') {
+      db = result.db;
+      adoptDb();
+      render();
+    }
+  } catch (error) {
+    /* 読めなければ今の画面のまま続ける */
+  } finally {
+    reloading = false;
+  }
+}
 
 function makeGhost(source) {
   const selector =
@@ -368,7 +456,7 @@ async function boot() {
 
   const result = await persistence.load();
   db = result.db;
-  view.kidId = activeKidId(db);
+  adoptDb();
 
   if (result.status === 'new') await persistence.saveNow(db);
   if (result.status === 'recovered' || result.message) {
@@ -386,6 +474,8 @@ async function boot() {
     onAction: handleAction,
     makeGhost,
   });
+  // 保存されていた選択を状態機械へ引き継ぐ
+  dragController.dispatch({ type: 'select', stickerId: selectedStickerId(db) });
 
   document.addEventListener('click', onClick);
 
@@ -393,8 +483,7 @@ async function boot() {
   dom.tray.addEventListener('pointerdown', (event) => {
     if (event.target === dom.tray || event.target.classList.contains('tray__scroll')) {
       if (view.selectedStickerId) {
-        view.selectedStickerId = 0;
-        dragController.dispatch({ type: 'select', stickerId: 0 });
+        setSelection(0);
         render();
       }
     }
@@ -402,15 +491,42 @@ async function boot() {
 
   // アプリを閉じる / 隠れるときに取りこぼさない
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') persistence.flush();
+    if (document.visibilityState === 'hidden') {
+      persistence.flush();
+      return;
+    }
+    // 戻ってきたとき: 別のウィンドウで変えられているかもしれないので読み直し、
+    // 裏で向きが変わっていることもあるので測り直す
+    reloadIfChanged();
+    render();
   });
   window.addEventListener('pagehide', () => persistence.flush());
 
+  // 別のウィンドウ / タブが保存したら自動で読み込む
+  watchExternalChanges({
+    onChange: () => reloadIfChanged(),
+  });
+
+  // 画面の向きや大きさが変わったら、マグネットの大きさを測り直す。
+  // requestAnimationFrame は裏に回っていると呼ばれないので、タイマーで待つ。
+  let resizeTimer = 0;
+  const onResize = () => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = 0;
+      render();
+    }, 120);
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+
+  // 文字が読み込まれると行の高さが変わるので、そのあと測り直す
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => render());
+
   // 日付が変わったら「きょう」の位置を直す
   setInterval(() => {
-    const today = todayDay();
-    if (boardView().today !== today) render();
-  }, 60000);
+    if (renderedToday !== todayDay()) render();
+  }, 30000);
 
   if (listStickers(db, view.kidId).length === 0) {
     toast('＋ から マグネットを つくってね');

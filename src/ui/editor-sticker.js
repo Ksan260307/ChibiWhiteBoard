@@ -10,12 +10,14 @@ import {
   MAX_LABEL_LEN,
   PALETTE,
   addSticker,
+  clampColor,
   colorName,
   getSticker,
   listKids,
   normalizeEmoji,
   normalizeLabel,
   removeSticker,
+  setLastColor,
   updateSticker,
 } from '../store/soa.js';
 import { clear, el, trapFocus } from '../util/dom.js';
@@ -40,7 +42,8 @@ export function openStickerEditor(options) {
   const draft = {
     emoji: editing ? editing.emoji : '',
     label: editing ? editing.label : '',
-    color: editing ? editing.color : 0,
+    // 新規作成のときは、前回えらんだ色から始める
+    color: editing ? editing.color : clampColor(db.settings.lastColor),
     kidId: editing ? editing.kidId : options.kidId ?? ALL_KIDS,
     categoryId: DEFAULT_CATEGORY_ID,
     confirmDelete: false,
@@ -91,6 +94,8 @@ export function openStickerEditor(options) {
       paint();
       return;
     }
+    // 次に作るときも同じ色から始められるように覚えておく
+    setLastColor(db, draft.color);
     close();
     if (options.onDone) options.onDone(id);
   }
@@ -247,7 +252,8 @@ export function openStickerEditor(options) {
             class: 'editor__emoji-input',
             type: 'text',
             inputmode: 'text',
-            maxlength: '8',
+            // 👨‍👩‍👧‍👦 のような連結絵文字は 11 コード単位あるので、短く切らない
+            maxlength: '32',
             placeholder: '🐶',
             value: draft.emoji,
           })

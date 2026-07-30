@@ -8,7 +8,7 @@
  *   - ナビゲーションはオフラインでも index.html を返す。
  */
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE_NAME = `chibi-board-${CACHE_VERSION}`;
 
 const ASSETS = [

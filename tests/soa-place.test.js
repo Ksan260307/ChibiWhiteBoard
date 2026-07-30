@@ -520,7 +520,8 @@ describe('soa/place: slot の詰め直し', () => {
     removePlacement(db, ids[3]);
     removePlacement(db, ids[MAX_PER_DAY - 1]);
     const slots = listPlacements(db, kid, D.mon).map((item) => item.slot);
-    expect(slots).toEqual([0, 1, 2, 3, 4]);
+    const remaining = MAX_PER_DAY - 3;
+    expect(slots).toEqual(Array.from({ length: remaining }, (_, i) => i));
     assertInvariants(db);
   });
 });

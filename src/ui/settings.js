@@ -7,6 +7,8 @@
 
 import {
   MAX_KIDS,
+  MAX_PER_DAY,
+  THEMES,
   WEEK_START_MONDAY,
   WEEK_START_SUNDAY,
   addKid,
@@ -15,6 +17,7 @@ import {
   removeKid,
   renameKid,
   setShowLabels,
+  setTheme,
   setWeekStart,
 } from '../store/soa.js';
 import { BackupError, downloadBackup, importBackup, readFileText } from '../store/backup.js';
@@ -26,6 +29,7 @@ import { clear, el, trapFocus } from '../util/dom.js';
  * @param {HTMLElement} [options.mount]
  * @param {'encrypted'|'plain'|'unknown'} [options.storageMode]
  * @param {(db?: any) => void} [options.onChange] DB が変わったとき（保存と再描画のため）
+ * @param {(themeId: string) => void} [options.onTheme] テーマが変わったとき（<html> に反映するため）
  * @param {(db: any) => void} [options.onReplaceDb] 読み込みで DB を入れ替えたとき
  * @param {() => Promise<void>|void} [options.onClearAll]
  * @param {() => void} [options.onClose]
@@ -126,6 +130,14 @@ export function openSettings(options) {
 
     if (action === 'close') {
       close();
+      return;
+    }
+    if (action === 'pick-theme') {
+      if (setTheme(db, node.dataset.value)) {
+        if (options.onTheme) options.onTheme(node.dataset.value);
+        changed();
+        paint();
+      }
       return;
     }
     if (action === 'week-start') {
@@ -237,6 +249,33 @@ export function openSettings(options) {
     if (state.message) panel.appendChild(el('p', { class: 'settings__note', role: 'status', text: state.message }));
     if (state.error) panel.appendChild(el('p', { class: 'settings__error', role: 'alert', text: state.error }));
 
+    const themes = el('div', { class: 'settings__themes' });
+    for (const theme of THEMES) {
+      const active = db.settings.theme === theme.id;
+      themes.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: `settings__theme${active ? ' is-active' : ''}`,
+            // ボタン自身に data-theme を付けると、中の色がそのテーマの変数になる
+            'data-theme': theme.id,
+            'aria-pressed': active ? 'true' : 'false',
+            dataset: { action: 'pick-theme', value: theme.id },
+          },
+          el(
+            'span',
+            { class: 'settings__theme-chips', 'aria-hidden': 'true' },
+            el('span', { class: 'settings__theme-chip settings__theme-chip--board' }),
+            el('span', { class: 'settings__theme-chip settings__theme-chip--frame' }),
+            el('span', { class: 'settings__theme-chip settings__theme-chip--accent' })
+          ),
+          el('span', { class: 'settings__theme-name', text: theme.name })
+        )
+      );
+    }
+    panel.appendChild(section('テーマカラー', themes));
+
     panel.appendChild(
       section(
         'しゅうのはじまり',
@@ -307,7 +346,7 @@ export function openSettings(options) {
         'バックアップ',
         el('p', {
           class: 'settings__desc',
-          text: 'データは この iPad の中だけに 暗号化して 保存されます。機種変更や 初期化で 消えるので、ときどき ファイルに 書き出してください。',
+          text: `予定は かえるたびに 自動で 保存され、つぎに ひらいたとき 自動で よみこまれます（1日に おけるのは ${MAX_PER_DAY}こまで）。データは この iPad の中だけに 暗号化して 入っているので、機種変更や 初期化で 消えます。ときどき ファイルに 書き出してください。`,
         }),
         el(
           'div',

@@ -25,7 +25,7 @@ export const SCHEMA_VERSION = 1;
 export const ALL_KIDS = 0;
 
 /** 1 日に置ける最大数 */
-export const MAX_PER_DAY = 8;
+export const MAX_PER_DAY = 10;
 /** ラベルの最大文字数（書記素） */
 export const MAX_LABEL_LEN = 12;
 /** 子どもの最大人数 */
@@ -55,6 +55,34 @@ export const PALETTE_SIZE = PALETTE.length;
 /** 週のはじまり */
 export const WEEK_START_SUNDAY = 0;
 export const WEEK_START_MONDAY = 1;
+
+/** 表示モード */
+export const VIEW_WEEK = 'week';
+export const VIEW_MONTH = 'month';
+export const VIEW_MODES = [VIEW_WEEK, VIEW_MONTH];
+
+/**
+ * 画面全体のテーマ。id は CSS の [data-theme="..."] と 1:1 で対応する。
+ * swatch は設定画面の見本に出す色（--accent と同じ）。
+ */
+export const THEMES = [
+  { id: 'beige', name: 'ベージュ' },
+  { id: 'sakura', name: 'さくら' },
+  { id: 'sky', name: 'そら' },
+  { id: 'sage', name: 'わかば' },
+  { id: 'lavender', name: 'すみれ' },
+  { id: 'cream', name: 'クリーム' },
+  { id: 'mint', name: 'ミント' },
+  { id: 'gray', name: 'グレー' },
+  { id: 'terracotta', name: 'あんず' },
+  { id: 'mocha', name: 'モカ' },
+];
+export const DEFAULT_THEME = THEMES[0].id;
+
+/** テーマ id として使えるか */
+export function isThemeId(value) {
+  return typeof value === 'string' && THEMES.some((theme) => theme.id === value);
+}
 
 /**
  * 各テーブルの列定義。'i32' | 'u8' | 'str'
@@ -225,6 +253,13 @@ export function createDb() {
       activeKidId: 0,
       boardTitle: 'こんしゅうのよてい',
       showLabels: true,
+      theme: DEFAULT_THEME,
+      /** 週/月のどちらを開いていたか */
+      viewMode: VIEW_WEEK,
+      /** 置き場で選んでいたマグネット（0 = なし） */
+      selectedStickerId: 0,
+      /** 次にマグネットを作るときの既定の色 */
+      lastColor: 0,
     },
     index: null,
   };
@@ -735,6 +770,7 @@ export function removeSticker(db, id) {
   db.index.byId.sticker.delete(id);
   freeRow(db, 'sticker', row);
   compactOrder(db, 'sticker');
+  if (db.settings.selectedStickerId === id) db.settings.selectedStickerId = 0;
   touch(db);
   return true;
 }
@@ -1109,6 +1145,64 @@ export function setShowLabels(db, show) {
 }
 
 /**
+ * 画面全体のテーマを変える。
+ * @param {any} db
+ * @param {string} themeId
+ */
+export function setTheme(db, themeId) {
+  if (!isThemeId(themeId)) return false;
+  db.settings.theme = themeId;
+  touch(db);
+  return true;
+}
+
+/**
+ * 週表示 / 月表示のどちらを開いているか。次に開いたときも同じ画面から始める。
+ * @param {any} db
+ * @param {'week'|'month'} mode
+ */
+export function setViewMode(db, mode) {
+  if (!VIEW_MODES.includes(mode)) return false;
+  db.settings.viewMode = mode;
+  touch(db);
+  return true;
+}
+
+/**
+ * 置き場で選んでいるマグネット。0 で選択なし。
+ * @param {any} db
+ * @param {number} stickerId
+ */
+export function setSelectedSticker(db, stickerId) {
+  const id = Number(stickerId) || 0;
+  if (id !== 0 && !exists(db, 'sticker', id)) return false;
+  db.settings.selectedStickerId = id;
+  touch(db);
+  return true;
+}
+
+/**
+ * 選択中のマグネット。消されていたら 0 を返す。
+ * @param {any} db
+ */
+export function selectedStickerId(db) {
+  const id = db.settings.selectedStickerId;
+  return id && exists(db, 'sticker', id) ? id : 0;
+}
+
+/**
+ * 最後に使った色を覚えておく（次に作るマグネットの既定色）。
+ * @param {any} db
+ * @param {number} color
+ */
+export function setLastColor(db, color) {
+  if (validateColor(color) < 0) return false;
+  db.settings.lastColor = color;
+  touch(db);
+  return true;
+}
+
+/**
  * @param {any} db
  * @param {string} title
  */
@@ -1273,6 +1367,12 @@ export function checkInvariants(db) {
   if (db.settings.activeKidId !== 0 && !exists(db, 'kid', db.settings.activeKidId)) {
     problems.push(`settings.activeKidId ${db.settings.activeKidId} は居ない`);
   }
+  if (!isThemeId(db.settings.theme)) problems.push(`settings.theme が ${db.settings.theme}`);
+  if (!VIEW_MODES.includes(db.settings.viewMode)) problems.push(`settings.viewMode が ${db.settings.viewMode}`);
+  if (db.settings.selectedStickerId !== 0 && !exists(db, 'sticker', db.settings.selectedStickerId)) {
+    problems.push(`settings.selectedStickerId ${db.settings.selectedStickerId} は無い`);
+  }
+  if (validateColor(db.settings.lastColor) < 0) problems.push(`settings.lastColor が ${db.settings.lastColor}`);
 
   return problems;
 }

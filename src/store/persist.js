@@ -15,6 +15,12 @@ import { fromJSON, stringify } from './serialize.js';
 
 export const STATE_KEY = 'chibi-board/state';
 export const BROKEN_PREFIX = 'chibi-board/state.broken.';
+/**
+ * テーマ id だけは平文でも持っておく。
+ * 復号を待たずに配色を当てられるので、起動時に白い画面がチラつかない。
+ * （秘密ではない情報なので暗号化しない）
+ */
+export const THEME_KEY = 'chibi-board/theme';
 export const SAVE_DEBOUNCE_MS = 400;
 
 /**
@@ -257,6 +263,12 @@ export function createPersistence(options = {}) {
       const cipher = await getCipher();
       const payload = await cipher.encrypt(stringify(db));
       storage.setItem(stateKey, payload);
+      // 起動時の配色チラつき防止用の控え。失敗しても本体の保存は成功扱い。
+      try {
+        storage.setItem(THEME_KEY, String(db.settings.theme || ''));
+      } catch (error) {
+        /* 容量がなければ諦める */
+      }
       stats.writes += 1;
       lastError = null;
       return true;
@@ -316,6 +328,7 @@ export function createPersistence(options = {}) {
     cancel();
     try {
       storage.removeItem(stateKey);
+      storage.removeItem(THEME_KEY);
       if (opts.includeBroken) {
         for (const key of listBrokenKeys(storage)) storage.removeItem(key);
       }
@@ -351,6 +364,43 @@ export function createPersistence(options = {}) {
     },
     storage,
   };
+}
+
+/**
+ * 復号を待たずに読める、平文で控えてあるテーマ id。
+ * @param {Storage|ReturnType<typeof createMemoryStorage>} [storage]
+ * @returns {string|null}
+ */
+export function readCachedTheme(storage) {
+  const store = storage || probeLocalStorage();
+  if (!store) return null;
+  try {
+    const value = store.getItem(THEME_KEY);
+    return value ? value : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * ほかのウィンドウ / タブがデータを書き換えたら知らせる。
+ *
+ * localStorage の `storage` イベントは「別のウィンドウが書いたとき」だけ飛ぶので、
+ * 自分の保存でループすることはない。iPad で 2 つ開いても内容がずれない。
+ *
+ * @param {{key?: string, target?: EventTarget, onChange: (event: any) => void}} options
+ * @returns {() => void} 解除する関数
+ */
+export function watchExternalChanges(options) {
+  const key = options.key || STATE_KEY;
+  const target = options.target || window;
+  const handler = (event) => {
+    // key === null は storage.clear() されたとき
+    if (event.key !== null && event.key !== undefined && event.key !== key) return;
+    options.onChange(event);
+  };
+  target.addEventListener('storage', handler);
+  return () => target.removeEventListener('storage', handler);
 }
 
 /**

@@ -97,6 +97,63 @@ export function renderWeek(db, view, container) {
     container.appendChild(el('div', { class: classes.join(' '), dataset: { day } }, head, cell));
   }
 
+  fitWeekTokens(container);
+  return container;
+}
+
+/** これより小さくするくらいなら、縮めずにスクロールさせる */
+const MIN_TOKEN_PX = 16;
+
+/**
+ * 実測した内寸から、マグネットの大きさの上限を決める。
+ *
+ * CSS の vh 見積もりだけでは、上のバーや置き場の高さぶんの誤差が出る。
+ * ここで実際のセルを測って `--fit-cap` を入れるので、どんなウィンドウ比でも
+ * 1 日ぶんが枠の中に収まる。
+ *
+ * 縦 1 列で入らないほど画面が低いときは、折り返して（is-wrap）
+ * いちばん大きく置ける寸法を探す。それでも無理なときだけスクロールに任せる。
+ *
+ * 画面に出ていない（内寸が取れない）ときは何もしない。
+ *
+ * @param {HTMLElement} container
+ */
+export function fitWeekTokens(container) {
+  for (const cell of container.querySelectorAll('.week__cell')) {
+    cell.style.removeProperty('--fit-cap');
+    cell.classList.remove('is-wrap');
+
+    const tokens = cell.querySelectorAll('.token');
+    const count = tokens.length;
+    if (count === 0) continue;
+
+    const style = getComputedStyle(cell);
+    const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const gap = parseFloat(style.rowGap) || 0;
+    const innerH = cell.clientHeight - padY;
+    const innerW = cell.clientWidth - padX;
+    if (!(innerH > 0) || !(innerW > 0)) continue; // detached / display:none
+
+    // 1) 縦 1 列で収まるか（写真のボードと同じ見え方を優先する）
+    const oneColumn = Math.floor((innerH - gap * (count - 1)) / count);
+    if (oneColumn >= MIN_TOKEN_PX) {
+      cell.style.setProperty('--fit-cap', `${oneColumn}px`);
+      continue;
+    }
+
+    // 2) 収まらないので折り返す。CSS が出す大きさから 1px ずつ下げて探す。
+    const ideal = Math.max(Math.round(tokens[0].getBoundingClientRect().width), MIN_TOKEN_PX);
+    for (let size = ideal; size >= MIN_TOKEN_PX; size--) {
+      const perRow = Math.max(1, Math.floor((innerW + gap) / (size + gap)));
+      const rows = Math.ceil(count / perRow);
+      if (rows * size + gap * (rows - 1) <= innerH) {
+        cell.classList.add('is-wrap');
+        cell.style.setProperty('--fit-cap', `${size}px`);
+        break;
+      }
+    }
+  }
   return container;
 }
 

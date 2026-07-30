@@ -15,8 +15,11 @@ import {
 import { clear, el } from '../util/dom.js';
 import { renderToken } from './token.js';
 
-/** 1 セルに出す最大数。超えた分は「+n」 */
-export const MONTH_VISIBLE = 3;
+/**
+ * 1 セルに出す最大数。超えた分は「+n」にまとめる。
+ * セルをタップするとその週の週表示に切り替わるので、隠れた分もすぐ見られる。
+ */
+export const MONTH_VISIBLE = 4;
 
 /**
  * @param {any} db
