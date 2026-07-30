@@ -108,17 +108,20 @@ describe('serialize: 読み込み', () => {
     const back = fromJSON(toJSON(db));
     const before = listPlacements(db, kid, D.mon);
     const after = listPlacements(back, kid, D.mon);
-    expect(after.map((item) => [item.stickerId, item.slot, item.done])).toEqual(
-      before.map((item) => [item.stickerId, item.slot, item.done])
+    expect(after.map((item) => [item.stickerId, item.slot, item.label])).toEqual(
+      before.map((item) => [item.stickerId, item.slot, item.label])
     );
     expect(school).toBeGreaterThan(0);
   });
 
-  it('完了フラグが保たれる', () => {
-    const { db, kid, school } = makeDb();
-    placeSticker(db, { kidId: kid, day: D.mon, stickerId: school, done: true });
-    const back = fromJSON(toJSON(db));
-    expect(listPlacements(back, kid, D.mon)[0].done).toBeTruthy();
+  it('古い done 列が入っていても無視して読める', () => {
+    const { db, kid } = makeFilledDb();
+    const json = toJSON(db);
+    json.place.done = json.place.id.map(() => 1);
+    const back = fromJSON(json);
+    expect(back.place.count).toBe(db.place.count);
+    expect('done' in listPlacements(back, kid, D.mon)[0]).toBeFalsy();
+    assertInvariants(back);
   });
 
   it('JSON 文字列も直接読める', () => {
@@ -362,7 +365,9 @@ describe('serialize: 参照の修復', () => {
       json.place.day.push(D.mon);
       json.place.stickerId.push(school);
       json.place.slot.push(MAX_PER_DAY + i);
-      json.place.done.push(0);
+      json.place.emoji.push('🏫');
+      json.place.label.push('ようちえん');
+      json.place.color.push(4);
     }
     const warnings = [];
     const back = fromJSON(json, warnings);

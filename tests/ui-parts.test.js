@@ -13,7 +13,7 @@ import {
 import { renderTray } from '../src/ui/tray.js';
 import { renderKids } from '../src/ui/kids.js';
 import { openSettings } from '../src/ui/settings.js';
-import { renderToken, cloneForGhost } from '../src/ui/token.js';
+import { renderToken, cloneForGhost, labelBucket } from '../src/ui/token.js';
 import { ALL_EMOJI, EMOJI_CATEGORIES, DEFAULT_CATEGORY_ID, getCategory } from '../src/ui/emoji-catalog.js';
 import { exportText } from '../src/store/backup.js';
 import {
@@ -63,10 +63,10 @@ describe('token: 見た目', () => {
     expect(renderToken({ emoji: '🏫', label: '' }).querySelector('.token__label')).toBeNull();
   });
 
-  it('完了とチェック', () => {
+  it('done を渡してもチェックは出ない（廃止した機能）', () => {
     const node = renderToken({ emoji: '🏫', done: true });
-    expect(node.classList.contains('is-done')).toBeTruthy();
-    expect(pick(node, '.token__check').textContent).toBe('✓');
+    expect(node.classList.contains('is-done')).toBeFalsy();
+    expect(node.querySelector('.token__check')).toBeNull();
   });
 
   it('選択中の印', () => {
@@ -85,11 +85,10 @@ describe('token: 見た目', () => {
     expect(renderToken({ emoji: '🏫' }).getAttribute('aria-label')).toBe('🏫');
   });
 
-  it('できたものは読み上げでも分かる', () => {
+  it('読み上げに余計な言葉が付かない', () => {
     expect(renderToken({ emoji: '🏫', label: 'ようちえん', done: true }).getAttribute('aria-label')).toBe(
-      'ようちえん（できた）'
+      'ようちえん'
     );
-    expect(renderToken({ emoji: '🏫', done: true }).getAttribute('aria-label')).toBe('🏫（できた）');
   });
 
   it('dataset を足せる', () => {
@@ -104,6 +103,55 @@ describe('token: 見た目', () => {
     expect(ghost.dataset.dragSource).toBe(undefined);
     expect(ghost.classList.contains('is-selected')).toBeFalsy();
     expect(pick(ghost, '.token__emoji').textContent).toBe('🏫');
+  });
+});
+
+describe('token: ゴミ箱モードの選択', () => {
+  it('選ばれていると印と札が付く', () => {
+    const node = renderToken({ emoji: '🏫', label: 'ようちえん', picked: true });
+    expect(node.classList.contains('is-picked')).toBeTruthy();
+    expect(pick(node, '.token__pick').textContent).toBe('🗑');
+    expect(node.getAttribute('aria-label')).toBe('ようちえん（けす）');
+  });
+
+  it('選択中は「けす」だけを読み上げる', () => {
+    const node = renderToken({ emoji: '🏫', label: 'ようちえん', picked: true });
+    expect(node.getAttribute('aria-label')).toBe('ようちえん（けす）');
+    expect(renderToken({ emoji: '🏫', picked: true }).getAttribute('aria-label')).toBe('🏫（けす）');
+  });
+
+  it('選ばれていなければ印は無い', () => {
+    const node = renderToken({ emoji: '🏫', label: 'ようちえん' });
+    expect(node.classList.contains('is-picked')).toBeFalsy();
+    expect(node.querySelector('.token__pick')).toBeNull();
+  });
+});
+
+describe('token: 長いなまえ', () => {
+  it('長さで段階が変わる', () => {
+    expect(labelBucket(0)).toBe('short');
+    expect(labelBucket(4)).toBe('short');
+    expect(labelBucket(5)).toBe('mid');
+    expect(labelBucket(6)).toBe('mid');
+    expect(labelBucket(7)).toBe('long');
+    expect(labelBucket(8)).toBe('long');
+    expect(labelBucket(9)).toBe('xlong');
+    expect(labelBucket(12)).toBe('xlong');
+  });
+
+  it('data 属性に段階が入る', () => {
+    expect(renderToken({ emoji: '🏫', label: 'ピアノ' }).dataset.labelLen).toBe('short');
+    expect(renderToken({ emoji: '🏫', label: 'ようちえん' }).dataset.labelLen).toBe('mid');
+    expect(renderToken({ emoji: '🏫', label: 'えのきょうしつ' }).dataset.labelLen).toBe('long');
+    expect(renderToken({ emoji: '🏫', label: 'あいうえおかきくけ' }).dataset.labelLen).toBe('xlong');
+  });
+
+  it('絵文字入りのなまえも書記素で数える', () => {
+    expect(renderToken({ emoji: '🏫', label: '🎂🎁🌈' }).dataset.labelLen).toBe('short');
+  });
+
+  it('なまえが無いときは short', () => {
+    expect(renderToken({ emoji: '🏫' }).dataset.labelLen).toBe('short');
   });
 });
 
@@ -260,6 +308,83 @@ function drawKids(db, kidId) {
   renderKids(db, { kidId }, container);
   return container;
 }
+
+describe('tray: ゴミ箱', () => {
+  it('ゴミ箱がドロップ先として置かれている', () => {
+    const { db, kid } = makeDb();
+    const zone = pick(drawTray(db, { kidId: kid }), '.trash');
+    expect(zone.dataset.dropTarget).toBe('trash');
+    cleanupContainers();
+  });
+
+  it('ふつうのときは案内だけ出る', () => {
+    const { db, kid } = makeDb();
+    const container = drawTray(db, { kidId: kid });
+    expect(pick(container, '.trash__hint').textContent).toBe('ゴミばこ');
+    expect(container.querySelector('.trash__mode')).toBeNull();
+    expect(container.querySelector('.trash.is-mode')).toBeNull();
+    cleanupContainers();
+  });
+
+  it('ゴミ箱の押しボタンがある', () => {
+    const { db, kid } = makeDb();
+    const can = pick(drawTray(db, { kidId: kid }), '[data-action="trash-can"]');
+    expect(can.textContent).toBe('🗑');
+    expect(can.getAttribute('aria-label')).toContain('ゴミばこ');
+    cleanupContainers();
+  });
+
+  it('モードに入ると数と「けす」「やめる」が出る', () => {
+    const { db, kid } = makeDb();
+    const container = drawTray(db, { kidId: kid, trashMode: true, trashCount: 3 });
+    expect(container.classList.contains('is-trash-mode')).toBeTruthy();
+    expect(pick(container, '.trash').classList.contains('is-mode')).toBeTruthy();
+    expect(pick(container, '.trash__count').textContent).toBe('3こ');
+    expect(pick(container, '[data-action="trash-delete"]').textContent).toBe('けす');
+    expect(pick(container, '[data-action="trash-exit"]').textContent).toBe('やめる');
+    cleanupContainers();
+  });
+
+  it('0 個のときは「けす」が押せない', () => {
+    const { db, kid } = makeDb();
+    const container = drawTray(db, { kidId: kid, trashMode: true, trashCount: 0 });
+    expect(pick(container, '[data-action="trash-delete"]').hasAttribute('disabled')).toBeTruthy();
+    expect(pick(container, '.trash').classList.contains('is-armed')).toBeFalsy();
+    cleanupContainers();
+  });
+
+  it('1 個以上えらぶと構えの見た目になる', () => {
+    const { db, kid } = makeDb();
+    const container = drawTray(db, { kidId: kid, trashMode: true, trashCount: 1 });
+    expect(pick(container, '.trash').classList.contains('is-armed')).toBeTruthy();
+    expect(pick(container, '[data-action="trash-delete"]').hasAttribute('disabled')).toBeFalsy();
+    cleanupContainers();
+  });
+
+  it('モード中の読み上げは個数を伝える', () => {
+    const { db, kid } = makeDb();
+    const can = pick(drawTray(db, { kidId: kid, trashMode: true, trashCount: 2 }), '[data-action="trash-can"]');
+    expect(can.getAttribute('aria-label')).toBe('えらんだ 2こ を けす');
+    cleanupContainers();
+  });
+
+  it('ゴミ箱はマグネットの並びの外側にある（横スクロールで隠れない）', () => {
+    const { db, kid } = makeDb();
+    const container = drawTray(db, { kidId: kid });
+    expect(pick(container, '.trash').parentElement).toBe(container);
+    expect(container.querySelector('.tray__scroll .trash')).toBeNull();
+    cleanupContainers();
+  });
+
+  it('再描画で増えない', () => {
+    const { db, kid } = makeDb();
+    const container = makeContainer();
+    renderTray(db, { kidId: kid }, container);
+    renderTray(db, { kidId: kid, trashMode: true, trashCount: 1 }, container);
+    expect(pickAll(container, '.trash')).toHaveLength(1);
+    cleanupContainers();
+  });
+});
 
 describe('kids: タブ', () => {
   it('人数ぶんのタブが出る', () => {

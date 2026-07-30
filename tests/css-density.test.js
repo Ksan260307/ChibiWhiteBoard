@@ -365,6 +365,73 @@ describe('css: 日付の囲みとふりがな', () => {
   });
 });
 
+describe('css: 長いなまえが丸の中に収まる', () => {
+  /**
+   * @param {string} label
+   * @param {'lg'|'md'} size
+   */
+  function drawLabel(label, size = 'lg') {
+    const host = makeContainer();
+    host.style.cssText = 'position:fixed; left:-10000px; top:0; display:block;';
+    const token = renderToken({ emoji: '🏫', label, color: 4, size });
+    host.appendChild(token);
+    return token;
+  }
+
+  it('長くなるほど字が小さくなる', async () => {
+    await withAppCss(() => {
+      const sizes = ['ピアノ', 'ようちえん', 'えのきょうしつ', 'あ'.repeat(12)].map((label) =>
+        parseFloat(getComputedStyle(drawLabel(label).querySelector('.token__label')).fontSize)
+      );
+      for (let i = 1; i < sizes.length; i++) expect(sizes[i]).toBeLessThan(sizes[i - 1]);
+    });
+  });
+
+  it('上限いっぱいのなまえでも丸から出ない', async () => {
+    await withAppCss(() => {
+      const token = drawLabel('あ'.repeat(12));
+      const label = token.querySelector('.token__label');
+      const tb = token.getBoundingClientRect();
+      const lb = label.getBoundingClientRect();
+      expect(lb.left).toBeGreaterThanOrEqual(tb.left - 0.5);
+      expect(lb.right).toBeLessThanOrEqual(tb.right + 0.5);
+      expect(lb.bottom).toBeLessThanOrEqual(tb.bottom + 0.5);
+    });
+  });
+
+  it('上限いっぱいのなまえでも切れずに全部出る', async () => {
+    await withAppCss(() => {
+      const label = drawLabel('あ'.repeat(12)).querySelector('.token__label');
+      expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight + 1);
+      expect(label.textContent).toHaveLength(12);
+    });
+  });
+
+  it('長いなまえは 3 行まで使う', async () => {
+    await withAppCss(() => {
+      const label = drawLabel('あ'.repeat(12)).querySelector('.token__label');
+      expect(getComputedStyle(label).webkitLineClamp).toBe('3');
+    });
+  });
+
+  it('短いなまえは 2 行まで', async () => {
+    await withAppCss(() => {
+      const label = drawLabel('ピアノ').querySelector('.token__label');
+      expect(getComputedStyle(label).webkitLineClamp).toBe('2');
+    });
+  });
+
+  it('小さい丸でも丸から出ない', async () => {
+    await withAppCss(() => {
+      const token = drawLabel('あ'.repeat(12), 'md');
+      const label = token.querySelector('.token__label');
+      expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+        token.getBoundingClientRect().right + 0.5
+      );
+    });
+  });
+});
+
 describe('css: hidden なお知らせは本当に消える', () => {
   it('hidden のトーストは表示されない（黒い丸が残らない）', async () => {
     await withAppCss(() => {

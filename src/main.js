@@ -10,17 +10,18 @@ import {
   activeKidId,
   addKid,
   clearDay,
+  getPlacement,
   isThemeId,
   listPlacements,
   listStickers,
   movePlacement,
   placeSticker,
   removePlacement,
+  removePlacements,
   selectedStickerId,
   setActiveKid,
   setSelectedSticker,
   setViewMode,
-  togglePlaceDone,
 } from './store/soa.js';
 import { createPersistence, readCachedTheme, watchExternalChanges } from './store/persist.js';
 import { renderKids } from './ui/kids.js';
@@ -52,6 +53,10 @@ const view = {
   anchorDay: todayDay(),
   kidId: 0,
   selectedStickerId: 0,
+  /** ゴミ箱モード（まとめて消す） */
+  trashMode: false,
+  /** 消す候補にした配置の id */
+  trashPicks: /** @type {Set<number>} */ (new Set()),
 };
 
 /** @type {any} */
@@ -60,8 +65,8 @@ let db = null;
 let persistence = null;
 /** @type {any} */
 let dragController = null;
-/** 直前に長押しで空にした日（もどす用） */
-let lastCleared = null;
+/** 直前に消した配置の写し（「もどす」用）。日や子どもをまたいでいてもよい。 */
+let lastCleared = /** @type {any[]|null} */ (null);
 let toastTimer = null;
 /** 最後に描いたときの「きょう」。日付が変わったら描き直す。 */
 let renderedToday = 0;
@@ -93,12 +98,17 @@ function boardView() {
     today: todayDay(),
     showLabels: db.settings.showLabels,
     selectedStickerId: view.selectedStickerId,
+    trashPicks: view.trashPicks,
   };
 }
 
 function render() {
   view.kidId = activeKidId(db);
   view.selectedStickerId = selectedStickerId(db);
+  // 消えてしまった配置が候補に残っていると個数が合わなくなる
+  for (const id of view.trashPicks) {
+    if (!getPlacement(db, id)) view.trashPicks.delete(id);
+  }
   renderedToday = todayDay();
   applyTheme(db.settings.theme);
   const bv = boardView();
@@ -111,7 +121,13 @@ function render() {
 
   renderTray(
     db,
-    { kidId: view.kidId, selectedStickerId: view.selectedStickerId, showLabels: db.settings.showLabels },
+    {
+      kidId: view.kidId,
+      selectedStickerId: view.selectedStickerId,
+      showLabels: db.settings.showLabels,
+      trashMode: view.trashMode,
+      trashCount: view.trashPicks.size,
+    },
     dom.tray
   );
 
@@ -236,14 +252,42 @@ function handleAction(action) {
       break;
     }
 
-    case 'removePlacement':
-      if (removePlacement(db, action.placeId)) save();
+    case 'removePlacement': {
+      // ゴミ箱に落とした 1 個。もどせるようにしておく。
+      const item = getPlacement(db, action.placeId);
+      if (item && removePlacement(db, action.placeId)) {
+        lastCleared = [snapshotOf(item)];
+        view.trashPicks.delete(action.placeId);
+        save();
+        toast('1こ すてました', { label: 'もどす', onClick: undoClear });
+      }
+      render();
+      break;
+    }
+
+    case 'trashSticker':
+      // 置き場のマグネットをゴミ箱へ = 作りかけの整理。確認のため編集画面を開く。
+      openEditor(action.stickerId);
+      break;
+
+    case 'enterTrashMode':
+      view.trashMode = true;
+      if (action.placeId) view.trashPicks.add(action.placeId);
       render();
       break;
 
-    case 'toggleDone':
-      if (togglePlaceDone(db, action.placeId)) save();
+    case 'exitTrashMode':
+      exitTrashMode();
+      break;
+
+    case 'toggleTrashPick':
+      if (view.trashPicks.has(action.placeId)) view.trashPicks.delete(action.placeId);
+      else view.trashPicks.add(action.placeId);
       render();
+      break;
+
+    case 'swipe':
+      step(action.direction);
       break;
 
     case 'editSticker':
@@ -262,12 +306,9 @@ function handleAction(action) {
     case 'requestClearDay': {
       const items = listPlacements(db, action.kidId, action.day);
       if (items.length === 0) break;
-      lastCleared = {
-        kidId: action.kidId,
-        day: action.day,
-        items: items.map((item) => ({ stickerId: item.stickerId, done: item.done })),
-      };
+      lastCleared = items.map(snapshotOf);
       clearDay(db, action.kidId, action.day);
+      for (const item of items) view.trashPicks.delete(item.id);
       save();
       render();
       toast(`${items.length}こ けしました`, { label: 'もどす', onClick: undoClear });
@@ -283,20 +324,72 @@ function handleAction(action) {
   }
 }
 
+/**
+ * 「もどす」用に、見た目まで含めて写しておく。
+ * @param {any} item listPlacements / getPlacement の戻り
+ */
+function snapshotOf(item) {
+  return {
+    kidId: item.kidId,
+    day: item.day,
+    stickerId: item.stickerId,
+    slot: item.slot,
+    emoji: item.emoji,
+    label: item.label,
+    color: item.color,
+  };
+}
+
 function undoClear() {
   if (!lastCleared) return;
-  for (const item of lastCleared.items) {
+  // 元の並び順に戻す（slot の小さいほうから入れ直す）
+  const items = [...lastCleared].sort((a, b) => a.slot - b.slot);
+  for (const item of items) {
     placeSticker(db, {
-      kidId: lastCleared.kidId,
-      day: lastCleared.day,
+      kidId: item.kidId,
+      day: item.day,
       stickerId: item.stickerId,
-      done: item.done,
+        slot: item.slot,
+      // 消したときの見た目のまま戻す（置き場が変わっていても影響を受けない）
+      emoji: item.emoji,
+      label: item.label,
+      color: item.color,
     });
   }
   lastCleared = null;
   save();
   render();
   dom.toast.hidden = true;
+}
+
+/** ゴミ箱モードを抜ける */
+function exitTrashMode() {
+  view.trashMode = false;
+  view.trashPicks.clear();
+  if (dragController) dragController.dispatch({ type: 'trashmode', on: false });
+  render();
+}
+
+/** 選んだ分をまとめて消す */
+function deleteTrashPicks() {
+  const ids = [...view.trashPicks];
+  if (ids.length === 0) {
+    toast('けすものを えらんでね');
+    return;
+  }
+  // もどせるように、消す前に見た目ごと控える（日や子どもをまたいでいても戻せる）
+  lastCleared = ids
+    .map((id) => getPlacement(db, id))
+    .filter(Boolean)
+    .map(snapshotOf);
+
+  const removed = removePlacements(db, ids);
+  view.trashPicks.clear();
+  view.trashMode = false;
+  if (dragController) dragController.dispatch({ type: 'trashmode', on: false });
+  save();
+  render();
+  toast(`${removed}こ すてました`, { label: 'もどす', onClick: undoClear });
 }
 
 /* ------------------------------------------------------------------ *
@@ -372,14 +465,39 @@ function adoptDb() {
   view.kidId = activeKidId(db);
   view.selectedStickerId = selectedStickerId(db);
   view.mode = db.settings.viewMode === 'month' ? 'month' : 'week';
+  // 中身が入れ替わったら、消す候補は意味を失うので捨てる
+  view.trashMode = false;
+  view.trashPicks.clear();
   applyTheme(db.settings.theme);
-  if (dragController) dragController.dispatch({ type: 'select', stickerId: view.selectedStickerId });
+  if (dragController) {
+    dragController.dispatch({ type: 'select', stickerId: view.selectedStickerId });
+    dragController.dispatch({ type: 'trashmode', on: false });
+  }
 }
 
 function onClick(event) {
   const node = event.target.closest && event.target.closest('[data-action]');
   if (!node) return;
   const action = node.dataset.action;
+
+  if (action === 'trash-can') {
+    if (view.trashMode) deleteTrashPicks();
+    else {
+      view.trashMode = true;
+      if (dragController) dragController.dispatch({ type: 'trashmode', on: true });
+      render();
+      toast('けしたいマグネットを タップしてね');
+    }
+    return;
+  }
+  if (action === 'trash-delete') {
+    deleteTrashPicks();
+    return;
+  }
+  if (action === 'trash-exit') {
+    exitTrashMode();
+    return;
+  }
 
   if (action === 'prev') step(-1);
   else if (action === 'next') step(1);
@@ -473,6 +591,12 @@ async function boot() {
   dragController = attachDrag(dom.app, {
     onAction: handleAction,
     makeGhost,
+    onSwipeMove: (dx) => {
+      // 指の動きに少しだけ付いてくる（めくれる感じ）
+      const follow = Math.max(-40, Math.min(40, dx * 0.25));
+      dom.board.style.transform = dx === 0 ? '' : `translateX(${follow}px)`;
+      dom.board.style.transition = dx === 0 ? 'transform 0.18s ease' : 'none';
+    },
   });
   // 保存されていた選択を状態機械へ引き継ぐ
   dragController.dispatch({ type: 'select', stickerId: selectedStickerId(db) });

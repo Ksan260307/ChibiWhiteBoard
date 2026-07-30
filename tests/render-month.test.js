@@ -1,7 +1,7 @@
 import { describe, it, expect } from './harness.js';
 import { D, cleanupContainers, makeContainer, makeDb, makeFilledDb, makeTwoKidDb, pick, pickAll } from './fixtures.js';
 import { MONTH_VISIBLE, monthMonthText, monthRangeText, renderMonth } from '../src/ui/board-month.js';
-import { MAX_PER_DAY, placeSticker, togglePlaceDone } from '../src/store/soa.js';
+import { MAX_PER_DAY, placeSticker } from '../src/store/soa.js';
 import { ymdToDay } from '../src/util/date.js';
 
 function view(overrides = {}) {
@@ -180,11 +180,21 @@ describe('render/month: トークン', () => {
     cleanupContainers();
   });
 
-  it('完了したものに is-done が付く', () => {
+  it('チェックマークは出ない（「できた」機能は廃止）', () => {
+    const { db, kid, school } = makeDb();
+    placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
+    const token = pick(draw(db), '.token');
+    expect(token.classList.contains('is-done')).toBeFalsy();
+    expect(token.querySelector('.token__check')).toBeNull();
+    cleanupContainers();
+  });
+
+  it('ゴミばこモードで選んだものには印が付く', () => {
     const { db, kid, school } = makeDb();
     const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
-    togglePlaceDone(db, id);
-    expect(pick(draw(db), '.token').classList.contains('is-done')).toBeTruthy();
+    const container = makeContainer();
+    renderMonth(db, { ...view(), trashPicks: new Set([id]) }, container);
+    expect(pick(container, '.token').classList.contains('is-picked')).toBeTruthy();
     cleanupContainers();
   });
 

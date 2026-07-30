@@ -22,6 +22,7 @@ import './render-month.test.js';
 import './editor.test.js';
 import './ui-parts.test.js';
 import './theme.test.js';
+import './snapshot.test.js';
 import './css-density.test.js';
 
 const summary = document.getElementById('summary');

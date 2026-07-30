@@ -11,7 +11,7 @@ import {
 } from './fixtures.js';
 import { openStickerEditor } from '../src/ui/editor-sticker.js';
 import { EMOJI_CATEGORIES } from '../src/ui/emoji-catalog.js';
-import { ALL_KIDS, getSticker, listStickers } from '../src/store/soa.js';
+import { ALL_KIDS, MAX_LABEL_LEN, getSticker, graphemeLength, listStickers } from '../src/store/soa.js';
 
 /**
  * @param {any} db
@@ -258,6 +258,126 @@ describe('editor: 保存', () => {
     type(pick(editor.panel, '.editor__label-input'), '  たいそう  ');
     click(pick(editor.panel, '[data-action="save"]'));
     expect(getSticker(db, done[0]).label).toBe('たいそう');
+    cleanupContainers();
+  });
+});
+
+describe('editor: 長いなまえの扱い', () => {
+  it('残り文字数が出る', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    expect(pick(editor.panel, '.editor__counter').textContent).toBe(`0 / ${MAX_LABEL_LEN}`);
+    type(pick(editor.panel, '.editor__label-input'), 'ようちえん');
+    expect(pick(editor.panel, '.editor__counter').textContent).toBe(`5 / ${MAX_LABEL_LEN}`);
+    cleanupContainers();
+  });
+
+  it('上限に達すると数え表示が警告色になる', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    type(pick(editor.panel, '.editor__label-input'), 'あ'.repeat(MAX_LABEL_LEN));
+    const counter = pick(editor.panel, '.editor__counter');
+    expect(counter.textContent).toBe(`${MAX_LABEL_LEN} / ${MAX_LABEL_LEN}`);
+    expect(counter.classList.contains('is-full')).toBeTruthy();
+    cleanupContainers();
+  });
+
+  it('上限を超えた入力はその場で切られる', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__label-input');
+    type(input, 'あ'.repeat(MAX_LABEL_LEN + 8));
+    expect(graphemeLength(input.value)).toBe(MAX_LABEL_LEN);
+    expect(editor.draft.label).toBe(input.value);
+    cleanupContainers();
+  });
+
+  it('切ったときは理由を出す', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    expect(pick(editor.panel, '.editor__label-note').hidden).toBeTruthy();
+    type(pick(editor.panel, '.editor__label-input'), 'あ'.repeat(MAX_LABEL_LEN + 3));
+    const note = pick(editor.panel, '.editor__label-note');
+    expect(note.hidden).toBeFalsy();
+    expect(note.textContent).toContain(`${MAX_LABEL_LEN}文字`);
+    cleanupContainers();
+  });
+
+  it('短くし直すと理由が消える', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__label-input');
+    type(input, 'あ'.repeat(MAX_LABEL_LEN + 3));
+    type(input, 'ピアノ');
+    expect(pick(editor.panel, '.editor__label-note').hidden).toBeTruthy();
+    cleanupContainers();
+  });
+
+  it('絵文字入りのなまえも書記素で数える', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__label-input');
+    type(input, '🎂🎁🌈');
+    expect(pick(editor.panel, '.editor__counter').textContent).toBe(`3 / ${MAX_LABEL_LEN}`);
+    expect(input.value).toBe('🎂🎁🌈');
+    cleanupContainers();
+  });
+
+  it('打っている途中の空白は消えない（つづけて入力できる）', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__label-input');
+    type(input, 'ピアノ ');
+    expect(input.value).toBe('ピアノ ');
+    type(input, 'ピアノ きょう');
+    expect(input.value).toBe('ピアノ きょう');
+    cleanupContainers();
+  });
+
+  it('改行やタブは空白 1 つにする', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__label-input');
+    type(input, 'ピアノ\tきょうしつ');
+    expect(input.value).toBe('ピアノ きょうしつ');
+    cleanupContainers();
+  });
+
+  it('保存のときに前後の空白は落ちる', () => {
+    const { db } = makeDb();
+    const { editor, done } = open(db);
+    click(pick(editor.panel, '[data-action="pick-emoji"]'));
+    type(pick(editor.panel, '.editor__label-input'), ' ピアノ ');
+    click(pick(editor.panel, '[data-action="save"]'));
+    expect(getSticker(db, done[0]).label).toBe('ピアノ');
+    cleanupContainers();
+  });
+
+  it('maxlength は書記素の制限より広めに取る（絵文字で早く止まらない）', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__label-input');
+    expect(Number(input.getAttribute('maxlength'))).toBeGreaterThan(MAX_LABEL_LEN);
+    cleanupContainers();
+  });
+
+  it('長いなまえで保存しても上限までに収まる', () => {
+    const { db } = makeDb();
+    const { editor, done } = open(db);
+    click(pick(editor.panel, '[data-action="pick-emoji"]'));
+    type(pick(editor.panel, '.editor__label-input'), 'あ'.repeat(30));
+    click(pick(editor.panel, '[data-action="save"]'));
+    expect(graphemeLength(getSticker(db, done[0]).label)).toBe(MAX_LABEL_LEN);
+    cleanupContainers();
+  });
+
+  it('プレビューの段階も長さで変わる', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    type(pick(editor.panel, '.editor__label-input'), 'ピアノ');
+    expect(pick(editor.panel, '.editor__preview .token').dataset.labelLen).toBe('short');
+    type(pick(editor.panel, '.editor__label-input'), 'あ'.repeat(MAX_LABEL_LEN));
+    expect(pick(editor.panel, '.editor__preview .token').dataset.labelLen).toBe('xlong');
     cleanupContainers();
   });
 });

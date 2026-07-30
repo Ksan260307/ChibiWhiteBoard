@@ -23,6 +23,7 @@ import { renderToken } from './token.js';
  * @property {number} today
  * @property {boolean} [showLabels]
  * @property {number} [selectedStickerId]
+ * @property {Set<number>} [trashPicks] ゴミ箱モードで消す候補にした配置の id
  */
 
 /**
@@ -83,7 +84,7 @@ export function renderWeek(db, view, container) {
           label: item.label,
           color: item.color,
           size: 'md',
-          done: item.done,
+          picked: !!(view.trashPicks && view.trashPicks.has(item.id)),
           showLabel: showLabels,
           dataset: { dragSource: 'placed', placeId: item.id, slot: item.slot },
         })
