@@ -147,13 +147,13 @@ describe('soa: 行の確保と解放', () => {
     const row = allocRow(db, 'place');
     db.place.id[row] = 99;
     db.place.day[row] = 12345;
-    db.place.done[row] = 1;
+    db.place.color[row] = 7;
     freeRow(db, 'place', row);
     const again = allocRow(db, 'place');
     expect(again).toBe(row);
     expect(db.place.id[row]).toBe(0);
     expect(db.place.day[row]).toBe(0);
-    expect(db.place.done[row]).toBe(0);
+    expect(db.place.color[row]).toBe(0);
   });
 
   it('文字列の列も消える', () => {
@@ -207,7 +207,7 @@ describe('soa: 容量の拡張', () => {
     const db = createDb();
     for (let i = 0; i < 40; i++) allocRow(db, 'place');
     expect(db.place.day).toBeInstanceOf(Int32Array);
-    expect(db.place.done).toBeInstanceOf(Uint8Array);
+    expect(db.place.color).toBeInstanceOf(Uint8Array);
     expect(Array.isArray(db.sticker.label)).toBeTruthy();
   });
 

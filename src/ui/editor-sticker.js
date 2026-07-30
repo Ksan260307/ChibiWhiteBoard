@@ -13,11 +13,13 @@ import {
   clampColor,
   colorName,
   getSticker,
+  graphemeLength,
   listKids,
   normalizeEmoji,
   normalizeLabel,
   removeSticker,
   setLastColor,
+  truncateGraphemes,
   updateSticker,
 } from '../store/soa.js';
 import { clear, el, trapFocus } from '../util/dom.js';
@@ -49,6 +51,8 @@ export function openStickerEditor(options) {
     confirmDelete: false,
     error: '',
   };
+  /** 文字数の上限で切ったことを知らせているか */
+  let overLimit = false;
 
   const panel = el('div', {
     class: 'modal__panel editor',
@@ -163,8 +167,18 @@ export function openStickerEditor(options) {
       return;
     }
     if (target.classList.contains('editor__label-input')) {
-      draft.label = target.value;
+      // maxlength は UTF-16 の数なので、絵文字入りだと数がずれる。
+      // 書記素で数え直して、超えた分はその場で切る（黙って消えるより分かりやすい）。
+      //
+      // 入力中は空白を詰めない。詰めると「ピアノ 」と打った直後に空白が消えて
+      // 「ピアノ きょうしつ」と打てなくなる。整えるのは保存のときだけ。
+      const oneLine = target.value.replace(/[\r\n\t]+/g, ' ');
+      const capped = truncateGraphemes(oneLine, MAX_LABEL_LEN);
+      overLimit = graphemeLength(oneLine) > MAX_LABEL_LEN;
+      if (capped !== target.value) target.value = capped;
+      draft.label = capped;
       paintPreview();
+      paintCounter();
     }
   }
 
@@ -173,6 +187,17 @@ export function openStickerEditor(options) {
       event.preventDefault();
       close();
     }
+  }
+
+  /** ラベルの残り文字数を出す（入力中に全体は作り直さない） */
+  function paintCounter() {
+    const counter = panel.querySelector('.editor__counter');
+    if (!counter) return;
+    const used = graphemeLength(draft.label);
+    counter.textContent = `${used} / ${MAX_LABEL_LEN}`;
+    counter.classList.toggle('is-full', used >= MAX_LABEL_LEN);
+    const note = panel.querySelector('.editor__label-note');
+    if (note) note.hidden = !overLimit;
   }
 
   /** プレビューだけ差し替える（入力中に全体を作り直すとフォーカスが飛ぶ） */
@@ -266,13 +291,25 @@ export function openStickerEditor(options) {
       el(
         'section',
         { class: 'editor__section' },
-        el('h3', { class: 'editor__heading', text: 'なまえ' }),
+        el(
+          'div',
+          { class: 'editor__label-head' },
+          el('h3', { class: 'editor__heading', text: 'なまえ' }),
+          el('span', { class: 'editor__counter', 'aria-live': 'polite' })
+        ),
         el('input', {
           class: 'editor__label-input',
           type: 'text',
-          maxlength: String(MAX_LABEL_LEN),
+          // 絵文字を混ぜても足りるように少し多めに取り、実際の制限は入力時に書記素で見る
+          maxlength: String(MAX_LABEL_LEN * 4),
           placeholder: 'ようちえん',
           value: draft.label,
+        }),
+        el('p', {
+          class: 'editor__label-note',
+          role: 'status',
+          hidden: !overLimit,
+          text: `なまえは ${MAX_LABEL_LEN}文字までです`,
         })
       )
     );
@@ -354,6 +391,7 @@ export function openStickerEditor(options) {
     );
 
     paintPreview();
+    paintCounter();
   }
 
   paint();

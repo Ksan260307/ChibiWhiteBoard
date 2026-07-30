@@ -85,7 +85,7 @@ export function renderMonth(db, view, container) {
           label: item.label,
           color: item.color,
           size: 'sm',
-          done: item.done,
+          picked: !!(view.trashPicks && view.trashPicks.has(item.id)),
           showLabel: false,
           dataset: { dragSource: 'placed', placeId: item.id, slot: item.slot },
         })

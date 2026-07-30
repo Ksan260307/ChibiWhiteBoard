@@ -22,6 +22,7 @@ import {
   DEFAULT_THEME,
   MAX_PER_DAY,
   PALETTE_SIZE,
+  PLACE_SNAPSHOT_COLS,
   SCHEMA_VERSION,
   TABLE_NAMES,
   TABLE_SPECS,
@@ -46,6 +47,22 @@ export class SerializeError extends Error {
     super(message);
     this.name = 'SerializeError';
   }
+}
+
+/**
+ * 「古い形式から持ち上げた」という覚え書きに付ける印。
+ *
+ * 行を捨てた警告と混ぜると「読み飛ばしました」と誤って伝わるので、
+ * 受け取る側（persist.js）がこの印で見分けられるようにしておく。
+ */
+export const MIGRATION_NOTE = 'migrated:';
+
+/**
+ * 実際に行を捨てた警告だけを取り出す。
+ * @param {string[]} warnings
+ */
+export function realWarnings(warnings) {
+  return warnings.filter((text) => !String(text).startsWith(MIGRATION_NOTE));
 }
 
 /** alive は保存しない（生存行だけを書くので常に 1） */
@@ -142,10 +159,45 @@ function migrate(raw, warnings) {
     );
   }
   if (version < SCHEMA_VERSION) {
-    // v0（開発中の初期形式）: settings が無い / nextId が無い
-    warnings.push(`古い形式(v${version})から読み込みました`);
+    warnings.push(`${MIGRATION_NOTE} 古い形式(v${version})から読み込みました`);
+    if (version < 2) upgradePlaceSnapshot(raw);
+    // v3 で done 列を廃止。余分な列は checkTable が無視するので、消す作業は要らない。
   }
   return raw;
+}
+
+/**
+ * v1 → v2: place に「置いたときの見た目」の列が無いので、
+ * その時点で参照していた sticker の値を写して埋める。
+ *
+ * v1 では見た目は常に sticker 由来だったので、これで見え方は変わらない。
+ * @param {any} raw
+ */
+function upgradePlaceSnapshot(raw) {
+  const place = raw.place;
+  if (!isPlainObject(place)) return;
+  const n = toInt(place.n);
+  const stickers = isPlainObject(raw.sticker) ? raw.sticker : { n: 0, id: [], emoji: [], label: [], color: [] };
+
+  /** @type {Map<number, {emoji: string, label: string, color: number}>} */
+  const look = new Map();
+  const stickerN = toInt(stickers.n);
+  for (let i = 0; i < stickerN; i++) {
+    look.set(toInt((stickers.id || [])[i]), {
+      emoji: String((stickers.emoji || [])[i] ?? ''),
+      label: String((stickers.label || [])[i] ?? ''),
+      color: toInt((stickers.color || [])[i]),
+    });
+  }
+
+  for (const col of PLACE_SNAPSHOT_COLS) {
+    if (Array.isArray(place[col])) continue; // すでにある（部分的に新しい形式）
+    place[col] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const source = look.get(toInt((place.stickerId || [])[i]));
+      place[col][i] = source ? source[col] : col === 'color' ? 0 : '';
+    }
+  }
 }
 
 /**
@@ -167,7 +219,9 @@ export function fromJSON(raw, warnings = []) {
 
   const kidRaw = raw.kid ?? { n: 0, id: [], name: [], color: [], order: [] };
   const stickerRaw = raw.sticker ?? { n: 0, id: [], emoji: [], label: [], color: [], kidId: [], order: [] };
-  const placeRaw = raw.place ?? { n: 0, id: [], kidId: [], day: [], stickerId: [], slot: [], done: [] };
+  const placeRaw =
+    raw.place ??
+    { n: 0, id: [], kidId: [], day: [], stickerId: [], slot: [], emoji: [], label: [], color: [] };
 
   const kidN = checkTable(kidRaw, 'kid');
   const stickerN = checkTable(stickerRaw, 'sticker');
@@ -199,6 +253,8 @@ export function fromJSON(raw, warnings = []) {
   const stickerIds = new Set();
   /** @type {Map<number, number>} stickerId → 持ち主の kidId */
   const stickerOwner = new Map();
+  /** @type {Map<number, {emoji: string, color: number}>} 見た目の写しが欠けていたときの補完用 */
+  const stickerLook = new Map();
   for (let i = 0; i < stickerN; i++) {
     const id = toInt(stickerRaw.id[i]);
     if (id <= 0 || stickerIds.has(id)) {
@@ -217,6 +273,7 @@ export function fromJSON(raw, warnings = []) {
     }
     stickerIds.add(id);
     stickerOwner.set(id, kidId);
+    stickerLook.set(id, { emoji, color: clampIndex(stickerRaw.color[i]) });
     const row = allocRow(db, 'sticker');
     db.sticker.id[row] = id;
     db.sticker.emoji[row] = emoji;
@@ -258,6 +315,13 @@ export function fromJSON(raw, warnings = []) {
       warnings.push(`place[${i}]: 1日の上限 ${MAX_PER_DAY} を超えたので捨てました`);
       continue;
     }
+    // 見た目の写しが欠けていたら、いまの sticker から補う（空の丸を出さない）
+    const snapshotEmoji = normalizeEmoji(placeRaw.emoji[i]) || stickerLook.get(stickerId).emoji;
+    if (snapshotEmoji === '') {
+      warnings.push(`place[${i}]: 絵文字が分からないので捨てました`);
+      continue;
+    }
+
     perDay.set(key, used + 1);
     placeIds.add(id);
     const row = allocRow(db, 'place');
@@ -266,7 +330,11 @@ export function fromJSON(raw, warnings = []) {
     db.place.day[row] = day;
     db.place.stickerId[row] = stickerId;
     db.place.slot[row] = toInt(placeRaw.slot[i]);
-    db.place.done[row] = placeRaw.done[i] ? 1 : 0;
+    db.place.emoji[row] = snapshotEmoji;
+    db.place.label[row] = normalizeLabel(placeRaw.label[i]);
+    db.place.color[row] = clampIndex(
+      placeRaw.color[i] === undefined ? stickerLook.get(stickerId).color : placeRaw.color[i]
+    );
   }
 
   rebuildIndex(db);

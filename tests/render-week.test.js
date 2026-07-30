@@ -1,7 +1,7 @@
 import { describe, it, expect } from './harness.js';
 import { D, cleanupContainers, makeContainer, makeDb, makeFilledDb, makeTwoKidDb, pick, pickAll } from './fixtures.js';
 import { renderWeek, weekMonthText, weekRangeText } from '../src/ui/board-week.js';
-import { MAX_PER_DAY, placeSticker, togglePlaceDone } from '../src/store/soa.js';
+import { MAX_PER_DAY, placeSticker } from '../src/store/soa.js';
 
 /**
  * @param {any} db
@@ -185,13 +185,23 @@ describe('render/week: トークン', () => {
     cleanupContainers();
   });
 
-  it('完了したものに is-done とチェックが付く', () => {
+  it('チェックマークは出ない（「できた」機能は廃止）', () => {
+    const { db, kid, school } = makeDb();
+    placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
+    const token = pick(draw(db), '.token');
+    expect(token.classList.contains('is-done')).toBeFalsy();
+    expect(token.querySelector('.token__check')).toBeNull();
+    cleanupContainers();
+  });
+
+  it('ゴミばこモードで選んだものには 🗑 が付く', () => {
     const { db, kid, school } = makeDb();
     const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
-    togglePlaceDone(db, id);
-    const token = pick(draw(db), '.token');
-    expect(token.classList.contains('is-done')).toBeTruthy();
-    expect(token.querySelector('.token__check')).toBeTruthy();
+    const container = makeContainer();
+    renderWeek(db, { ...view(), trashPicks: new Set([id]) }, container);
+    const token = pick(container, '.token');
+    expect(token.classList.contains('is-picked')).toBeTruthy();
+    expect(pick(token, '.token__pick').textContent).toBe('🗑');
     cleanupContainers();
   });
 

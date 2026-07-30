@@ -19,7 +19,14 @@
 
 import { weekdayOf } from '../util/date.js';
 
-export const SCHEMA_VERSION = 1;
+/**
+ * 保存形式のバージョン。
+ *   v1 … 置いたマグネットは sticker を参照して見た目を決めていた
+ *   v2 … 置いた時点の見た目（絵文字・なまえ・色）を place 側に写して持つ
+ *        （置き場のマグネットを直しても、すでに置いたものは変わらない）
+ *   v3 … 「できた！」の印（done）を廃止し、列も落とした
+ */
+export const SCHEMA_VERSION = 3;
 
 /** sticker.kidId がこの値なら「みんな」（全員のボードに出る） */
 export const ALL_KIDS = 0;
@@ -109,12 +116,19 @@ export const TABLE_SPECS = {
     id: 'i32',
     kidId: 'i32',
     day: 'i32',
+    /** どの置き場マグネットから置いたか（見た目には使わない。並びや判定の手がかり） */
     stickerId: 'i32',
     slot: 'i32',
-    done: 'u8',
+    /* --- ここから下は「置いたときの見た目」の写し --- */
+    emoji: 'str',
+    label: 'str',
+    color: 'u8',
     alive: 'u8',
   },
 };
+
+/** v1 で place に無かった列（読み込み時に sticker から埋める） */
+export const PLACE_SNAPSHOT_COLS = ['emoji', 'label', 'color'];
 
 export const TABLE_NAMES = /** @type {const} */ (['kid', 'sticker', 'place']);
 
@@ -887,7 +901,7 @@ export function reflowSlots(db, kidId, day) {
 /**
  * カレンダーに置く。
  * @param {any} db
- * @param {{kidId: number, day: number, stickerId: number, slot?: number, done?: boolean}} input
+ * @param {{kidId: number, day: number, stickerId: number, slot?: number, emoji?: string, label?: string, color?: number}} input
  * @returns {number} 新しい id（置けなければ 0）
  */
 export function placeSticker(db, input) {
@@ -904,7 +918,15 @@ export function placeSticker(db, input) {
   db.place.kidId[row] = kidId;
   db.place.day[row] = day;
   db.place.stickerId[row] = stickerId;
-  db.place.done[row] = input.done ? 1 : 0;
+
+  // 置いた瞬間の見た目を写し取る。あとで置き場のマグネットを直しても、
+  // すでに置いたものは変わらない（カレンダーは記録なので勝手に変わってはいけない）。
+  const source = rowOf(db, 'sticker', stickerId);
+  db.place.emoji[row] = input.emoji !== undefined ? normalizeEmoji(input.emoji) : db.sticker.emoji[source];
+  db.place.label[row] = input.label !== undefined ? normalizeLabel(input.label) : db.sticker.label[source];
+  db.place.color[row] =
+    input.color !== undefined ? clampColor(input.color) : db.sticker.color[source];
+
   db.index.byId.place.set(id, row);
 
   const wanted = input.slot;
@@ -999,51 +1021,26 @@ export function removePlacement(db, id) {
 }
 
 /**
- * @param {any} db
- * @param {number} id
- * @param {boolean} [done]
- */
-export function setPlaceDone(db, id, done) {
-  const row = rowOf(db, 'place', id);
-  if (row < 0) return false;
-  const next = done === undefined ? !db.place.done[row] : !!done;
-  db.place.done[row] = next ? 1 : 0;
-  touch(db);
-  return true;
-}
-
-/**
- * @param {any} db
- * @param {number} id
- */
-export function togglePlaceDone(db, id) {
-  return setPlaceDone(db, id);
-}
-
-/**
- * 1 日ぶんの配置（slot 順）。オブジェクトの絵文字・ラベル・色も混ぜて返す。
+ * 1 日ぶんの配置（slot 順）。置いたときの絵文字・ラベル・色も一緒に返す。
  * @param {any} db
  * @param {number} kidId
  * @param {number} day
- * @returns {Array<{row:number,id:number,stickerId:number,slot:number,done:boolean,emoji:string,label:string,color:number,day:number,kidId:number}>}
+ * @returns {Array<{row:number,id:number,stickerId:number,slot:number,emoji:string,label:string,color:number,day:number,kidId:number}>}
  */
 export function listPlacements(db, kidId, day) {
   const p = db.place;
-  return dayRows(db, kidId, day).map((row) => {
-    const stickerRow = rowOf(db, 'sticker', p.stickerId[row]);
-    return {
-      row,
-      id: p.id[row],
-      kidId: p.kidId[row],
-      day: p.day[row],
-      stickerId: p.stickerId[row],
-      slot: p.slot[row],
-      done: !!p.done[row],
-      emoji: stickerRow >= 0 ? db.sticker.emoji[stickerRow] : '',
-      label: stickerRow >= 0 ? db.sticker.label[stickerRow] : '',
-      color: stickerRow >= 0 ? db.sticker.color[stickerRow] : 0,
-    };
-  });
+  return dayRows(db, kidId, day).map((row) => ({
+    row,
+    id: p.id[row],
+    kidId: p.kidId[row],
+    day: p.day[row],
+    stickerId: p.stickerId[row],
+    slot: p.slot[row],
+    // 見た目は置いたときの写しを使う（置き場の今の状態は見ない）
+    emoji: p.emoji[row],
+    label: p.label[row],
+    color: p.color[row],
+  }));
 }
 
 /**
@@ -1078,8 +1075,24 @@ export function getPlacement(db, id) {
     day: db.place.day[row],
     stickerId: db.place.stickerId[row],
     slot: db.place.slot[row],
-    done: !!db.place.done[row],
+    emoji: db.place.emoji[row],
+    label: db.place.label[row],
+    color: db.place.color[row],
   };
+}
+
+/**
+ * まとめて消す（ゴミ箱でえらんだ分）。
+ * @param {any} db
+ * @param {Iterable<number>} ids
+ * @returns {number} 消せた数
+ */
+export function removePlacements(db, ids) {
+  let removed = 0;
+  for (const id of ids) {
+    if (removePlacement(db, id)) removed += 1;
+  }
+  return removed;
 }
 
 /**
@@ -1324,6 +1337,9 @@ export function checkInvariants(db) {
     else if (!stickerVisibleTo(db, db.place.stickerId[row], db.place.kidId[row])) {
       problems.push(`place ${id}: その子に見えないオブジェクトが置かれている`);
     }
+    // 見た目の写しが欠けていると空の丸が出てしまう
+    if (db.place.emoji[row] === '') problems.push(`place ${id}: 絵文字の写しが空`);
+    if (validateColor(db.place.color[row]) < 0) problems.push(`place ${id}: 色の写しが不正`);
   }
 
   // (kidId, day) インデックスと配列の一致

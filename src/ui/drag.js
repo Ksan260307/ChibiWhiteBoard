@@ -9,10 +9,9 @@
  *
  * 操作の意図:
  *   タップ選択 → 日をタップ  … 子どもでも確実に置ける主動線
- *   ドラッグ                … 大人が素早く動かす動線
- *   置き場へ戻す            … 削除
- *   置いたものをタップ      … 「できた！」
- *   長押し                  … 編集（置き場） / 削除（カレンダー上）
+ *   ドラッグ                … 動かす（日→日）／捨てる（→ゴミ箱）
+ *   日付セルを横にスワイプ  … 次・前の週（月）へ
+ *   長押し                  … 編集（置き場） / まとめて消すモード（カレンダー上）
  */
 
 import { closest } from '../util/dom.js';
@@ -21,10 +20,14 @@ import { closest } from '../util/dom.js';
 export const DRAG_THRESHOLD = 8;
 /** 長押しと判定するまでの時間 */
 export const LONG_PRESS_MS = 550;
+/** これ以上横に動かしたら「次の週へ」のスワイプ */
+export const SWIPE_THRESHOLD = 56;
+/** 横の動きが縦の何倍あればスワイプと見なすか（斜めの誤爆を防ぐ） */
+export const SWIPE_RATIO = 1.4;
 
 /**
  * @typedef {{kind:'tray', stickerId:number} | {kind:'placed', placeId:number} | {kind:'day', kidId:number, day:number}} DragSource
- * @typedef {{kind:'day', kidId:number, day:number} | {kind:'tray'}} DropTarget
+ * @typedef {{kind:'day', kidId:number, day:number} | {kind:'tray'} | {kind:'trash'}} DropTarget
  */
 
 /**
@@ -32,17 +35,21 @@ export const LONG_PRESS_MS = 550;
  */
 export function createDragState() {
   return {
-    phase: /** @type {'idle'|'pressing'|'dragging'} */ ('idle'),
+    phase: /** @type {'idle'|'pressing'|'dragging'|'swiping'} */ ('idle'),
     pointerId: /** @type {number|null} */ (null),
     source: /** @type {DragSource|null} */ (null),
     startX: 0,
     startY: 0,
     x: 0,
     y: 0,
+    dx: 0,
+    dy: 0,
     moved: false,
     target: /** @type {DropTarget|null} */ (null),
     /** タップで選ばれている置き場のオブジェクト（ドラッグとは独立に保つ） */
     selectedStickerId: 0,
+    /** ゴミ箱モード（置いたマグネットをまとめて消す）に入っているか */
+    trashMode: false,
   };
 }
 
@@ -58,6 +65,8 @@ function reset(state) {
     startY: 0,
     x: 0,
     y: 0,
+    dx: 0,
+    dy: 0,
   };
 }
 
@@ -98,16 +107,31 @@ export function dragReducer(state, event) {
 
     case 'pointermove': {
       if (state.phase === 'idle' || state.pointerId !== event.pointerId) return { state, actions };
+      const dx = event.x - state.startX;
+      const dy = event.y - state.startY;
       const moved = distance(event.x, event.y, state.startX, state.startY) > DRAG_THRESHOLD;
-      // 日付セルは押しても動かさない（誤ドラッグ防止）
+      // 日付セルは押しても持ち上げない（誤ドラッグ防止）。かわりに横スワイプを見る。
       const draggable = state.source && (state.source.kind === 'tray' || state.source.kind === 'placed');
-      const phase = moved && draggable ? 'dragging' : state.phase;
+
+      let phase = state.phase;
+      if (moved && draggable) phase = 'dragging';
+      else if (
+        state.source &&
+        state.source.kind === 'day' &&
+        Math.abs(dx) > SWIPE_THRESHOLD &&
+        Math.abs(dx) > Math.abs(dy) * SWIPE_RATIO
+      ) {
+        phase = 'swiping';
+      }
+
       return {
         state: {
           ...state,
           phase,
           x: event.x,
           y: event.y,
+          dx,
+          dy,
           moved: state.moved || moved,
           target: phase === 'dragging' ? event.target || null : state.target,
         },
@@ -118,9 +142,15 @@ export function dragReducer(state, event) {
     case 'longpress': {
       if (state.phase !== 'pressing' || state.pointerId !== event.pointerId) return { state, actions };
       const source = state.source;
-      if (source.kind === 'tray') actions.push({ type: 'editSticker', stickerId: source.stickerId });
-      else if (source.kind === 'placed') actions.push({ type: 'removePlacement', placeId: source.placeId });
-      else if (source.kind === 'day') actions.push({ type: 'requestClearDay', kidId: source.kidId, day: source.day });
+      if (source.kind === 'tray') {
+        actions.push({ type: 'editSticker', stickerId: source.stickerId });
+      } else if (source.kind === 'placed') {
+        // すぐ消さずに「まとめて消す」モードへ。押したものを最初の候補にする。
+        actions.push({ type: 'enterTrashMode', placeId: source.placeId });
+        return { state: { ...reset(state), trashMode: true }, actions };
+      } else if (source.kind === 'day') {
+        actions.push({ type: 'requestClearDay', kidId: source.kidId, day: source.day });
+      }
       return { state: reset(state), actions };
     }
 
@@ -128,6 +158,12 @@ export function dragReducer(state, event) {
       if (state.phase === 'idle' || state.pointerId !== event.pointerId) return { state, actions };
       const source = state.source;
       const target = event.target || state.target || null;
+
+      // 横スワイプ: 次 / 前の週（月）へ
+      if (state.phase === 'swiping') {
+        actions.push({ type: 'swipe', direction: state.dx < 0 ? 1 : -1 });
+        return { state: reset(state), actions };
+      }
 
       if (state.phase === 'pressing') {
         // タップ
@@ -140,7 +176,9 @@ export function dragReducer(state, event) {
           return { state: { ...reset(state), selectedStickerId: source.stickerId }, actions };
         }
         if (source.kind === 'placed') {
-          actions.push({ type: 'toggleDone', placeId: source.placeId });
+          // ゴミ箱モード中だけ、タップで「消す候補」を出し入れする。
+          // ふつうのタップでは何も起こさない（うっかり状態が変わらないように）。
+          if (state.trashMode) actions.push({ type: 'toggleTrashPick', placeId: source.placeId });
           return { state: reset(state), actions };
         }
         // 日付セルのタップ
@@ -166,6 +204,9 @@ export function dragReducer(state, event) {
       if (source.kind === 'tray') {
         if (target.kind === 'day') {
           actions.push({ type: 'place', stickerId: source.stickerId, kidId: target.kidId, day: target.day });
+        } else if (target.kind === 'trash') {
+          // 置き場のマグネットそのものを捨てる（作りかけの整理用）
+          actions.push({ type: 'trashSticker', stickerId: source.stickerId });
         } else {
           actions.push({ type: 'cancelDrag' });
         }
@@ -174,9 +215,10 @@ export function dragReducer(state, event) {
       if (source.kind === 'placed') {
         if (target.kind === 'day') {
           actions.push({ type: 'movePlacement', placeId: source.placeId, kidId: target.kidId, day: target.day });
-        } else if (target.kind === 'tray') {
+        } else if (target.kind === 'trash') {
           actions.push({ type: 'removePlacement', placeId: source.placeId });
         } else {
+          // 置き場に戻したときは「やめた」。消すのはゴミ箱だけにする。
           actions.push({ type: 'cancelDrag' });
         }
         return { state: reset(state), actions };
@@ -194,7 +236,16 @@ export function dragReducer(state, event) {
     case 'escape': {
       if (state.phase !== 'idle') actions.push({ type: 'cancelDrag' });
       if (state.selectedStickerId) actions.push({ type: 'deselect' });
-      return { state: { ...reset(state), selectedStickerId: 0 }, actions };
+      if (state.trashMode) actions.push({ type: 'exitTrashMode' });
+      return { state: { ...reset(state), selectedStickerId: 0, trashMode: false }, actions };
+    }
+
+    case 'trashmode': {
+      // 外（ゴミ箱ボタン）で切り替えたモードを、こちらの状態に合わせるだけ。
+      // action は出さない（呼び出し側が既に処理しているため、往復させない）。
+      const on = !!event.on;
+      if (on === state.trashMode) return { state, actions };
+      return { state: { ...state, trashMode: on }, actions };
     }
 
     case 'clearselection': {
@@ -260,6 +311,7 @@ export function parseTarget(node) {
     return { kind: 'day', kidId, day };
   }
   if (kind === 'tray') return { kind: 'tray' };
+  if (kind === 'trash') return { kind: 'trash' };
   return null;
 }
 
@@ -272,6 +324,7 @@ export function parseTarget(node) {
  *   onStateChange?: (state: any) => void,
  *   makeGhost?: (source: DragSource) => HTMLElement|null,
  *   hitTest?: (x: number, y: number) => DropTarget|null,
+ *   onSwipeMove?: (dx: number) => void,
  *   longPressMs?: number,
  * }} handlers
  */
@@ -319,7 +372,7 @@ export function attachDrag(root, handlers) {
     const selector =
       target.kind === 'day'
         ? `[data-drop-target="day"][data-kid-id="${target.kidId}"][data-day="${target.day}"]`
-        : '[data-drop-target="tray"]';
+        : `[data-drop-target="${target.kind}"]`;
     const node = root.querySelector(selector) || document.querySelector(selector);
     if (node) node.classList.add('is-drop-hover');
   }
@@ -351,9 +404,20 @@ export function attachDrag(root, handlers) {
     const target = hitTest(event.clientX, event.clientY);
     const wasDragging = state.phase === 'dragging';
     dispatch({ type: 'pointermove', pointerId: event.pointerId, x: event.clientX, y: event.clientY, target });
+
+    // 横スワイプ中は、めくれている感じが出るように少しだけ画面を寄せる
+    if (state.phase === 'swiping') {
+      clearLongPress();
+      if (handlers.onSwipeMove) handlers.onSwipeMove(state.dx);
+      event.preventDefault();
+      return;
+    }
+
     if (state.phase !== 'dragging') return;
     if (!wasDragging) {
       clearLongPress();
+      root.classList.add('is-dragging');
+      if (state.source.kind === 'placed') root.classList.add('is-dragging-placed');
       if (handlers.makeGhost) {
         ghost = handlers.makeGhost(state.source);
         if (ghost) {
@@ -370,28 +434,33 @@ export function attachDrag(root, handlers) {
     event.preventDefault();
   }
 
+  function endGesture() {
+    clearLongPress();
+    removeGhost();
+    paintHover(null);
+    root.classList.remove('is-dragging', 'is-dragging-placed');
+    if (handlers.onSwipeMove) handlers.onSwipeMove(0);
+  }
+
   function onPointerUp(event) {
     if (state.phase === 'idle' || state.pointerId !== event.pointerId) return;
     clearLongPress();
     const target = state.phase === 'dragging' ? hitTest(event.clientX, event.clientY) : null;
     dispatch({ type: 'pointerup', pointerId: event.pointerId, x: event.clientX, y: event.clientY, target });
-    removeGhost();
-    paintHover(null);
+    endGesture();
   }
 
   function onPointerCancel(event) {
     clearLongPress();
     dispatch({ type: 'pointercancel', pointerId: event.pointerId });
-    removeGhost();
-    paintHover(null);
+    endGesture();
   }
 
   function onKeyDown(event) {
     if (event.key !== 'Escape') return;
     clearLongPress();
     dispatch({ type: 'escape' });
-    removeGhost();
-    paintHover(null);
+    endGesture();
   }
 
   root.addEventListener('pointerdown', onPointerDown);
@@ -406,8 +475,7 @@ export function attachDrag(root, handlers) {
     },
     dispatch,
     destroy() {
-      clearLongPress();
-      removeGhost();
+      endGesture();
       root.removeEventListener('pointerdown', onPointerDown);
       root.removeEventListener('pointermove', onPointerMove);
       root.removeEventListener('pointerup', onPointerUp);

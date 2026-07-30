@@ -2,6 +2,7 @@ import { describe, it, expect } from './harness.js';
 import { D } from './fixtures.js';
 import {
   DRAG_THRESHOLD,
+  SWIPE_THRESHOLD,
   createDragState,
   dragReducer,
   parseSource,
@@ -12,6 +13,7 @@ import {
 const TRAY = (stickerId) => ({ kind: 'tray', stickerId });
 const PLACED = (placeId) => ({ kind: 'placed', placeId });
 const DAY = (kidId, day) => ({ kind: 'day', kidId, day });
+const TRASH = { kind: 'trash' };
 
 /** イベント列を流して最後の状態と全 action を返す */
 function play(events, initial = createDragState()) {
@@ -108,9 +110,9 @@ describe('drag: タップ選択', () => {
     expect(actions).toEqual([{ type: 'openDay', kidId: 1, day: D.mon }]);
   });
 
-  it('置いたものをタップすると完了トグル', () => {
+  it('置いたものをタップしても何も起こらない', () => {
     const { actions } = play([down(200, 200, PLACED(3)), up(200, 200)]);
-    expect(actions).toEqual([{ type: 'toggleDone', placeId: 3 }]);
+    expect(actions).toHaveLength(0);
   });
 
   it('外から選択を差し込める', () => {
@@ -222,11 +224,20 @@ describe('drag: 置いたものを動かす', () => {
     expect(actions).toEqual([{ type: 'movePlacement', placeId: 3, kidId: 1, day: D.fri }]);
   });
 
-  it('置き場へ戻すと削除', () => {
+  it('置き場へ戻しても消えない（やめた扱い）', () => {
     const { actions } = play([
       down(100, 100, PLACED(3)),
       move(100, 500, { kind: 'tray' }),
       up(100, 500, { kind: 'tray' }),
+    ]);
+    expect(actions).toEqual([{ type: 'cancelDrag' }]);
+  });
+
+  it('ゴミ箱へ落とすと消える', () => {
+    const { actions } = play([
+      down(100, 100, PLACED(3)),
+      move(100, 500, TRASH),
+      up(100, 500, TRASH),
     ]);
     expect(actions).toEqual([{ type: 'removePlacement', placeId: 3 }]);
   });
@@ -254,9 +265,11 @@ describe('drag: 長押し', () => {
     expect(state.phase).toBe('idle');
   });
 
-  it('置いたものの長押しは削除', () => {
-    const { actions } = play([down(10, 10, PLACED(3)), { type: 'longpress', pointerId: 1 }]);
-    expect(actions).toEqual([{ type: 'removePlacement', placeId: 3 }]);
+  it('置いたものの長押しは「まとめて消す」モードに入る（すぐ消さない）', () => {
+    const { actions, state } = play([down(10, 10, PLACED(3)), { type: 'longpress', pointerId: 1 }]);
+    expect(actions).toEqual([{ type: 'enterTrashMode', placeId: 3 }]);
+    expect(state.trashMode).toBeTruthy();
+    expect(state.phase).toBe('idle');
   });
 
   it('日の長押しはその日を空にする要求', () => {
@@ -362,6 +375,178 @@ describe('drag: 中断と多点タッチ', () => {
     dragReducer(state, down(10, 10, TRAY(5)));
     expect(state.phase).toBe('idle');
     expect(state.source).toBeNull();
+  });
+});
+
+describe('drag: 横スワイプで週をめくる', () => {
+  it('日付セルを横に動かすとスワイプになる', () => {
+    const { state } = play([down(500, 300, DAY(1, D.mon)), move(500 - SWIPE_THRESHOLD - 10, 305)]);
+    expect(state.phase).toBe('swiping');
+  });
+
+  it('左へスワイプすると次へ', () => {
+    const { actions } = play([
+      down(500, 300, DAY(1, D.mon)),
+      move(400, 302),
+      up(400, 302),
+    ]);
+    expect(actions).toEqual([{ type: 'swipe', direction: 1 }]);
+  });
+
+  it('右へスワイプすると前へ', () => {
+    const { actions } = play([
+      down(400, 300, DAY(1, D.mon)),
+      move(500, 302),
+      up(500, 302),
+    ]);
+    expect(actions).toEqual([{ type: 'swipe', direction: -1 }]);
+  });
+
+  it('しきい値に届かない横移動はタップのまま', () => {
+    const { actions } = play([
+      down(500, 300, DAY(1, D.mon)),
+      move(500 - SWIPE_THRESHOLD + 5, 300),
+      up(500 - SWIPE_THRESHOLD + 5, 300),
+    ]);
+    expect(actions).toEqual([{ type: 'openDay', kidId: 1, day: D.mon }]);
+  });
+
+  it('縦に動かしてもスワイプにならない', () => {
+    const { state, actions } = play([
+      down(500, 300, DAY(1, D.mon)),
+      move(505, 300 + SWIPE_THRESHOLD + 40),
+      up(505, 300 + SWIPE_THRESHOLD + 40),
+    ]);
+    expect(state.phase).toBe('idle');
+    expect(actions).toEqual([{ type: 'openDay', kidId: 1, day: D.mon }]);
+  });
+
+  it('斜めすぎる動きはスワイプにしない', () => {
+    const { actions } = play([
+      down(500, 300, DAY(1, D.mon)),
+      move(400, 400),
+      up(400, 400),
+    ]);
+    expect(actions.map((a) => a.type)).toEqual(['openDay']);
+  });
+
+  it('スワイプすると日をタップした扱いにはならない', () => {
+    const { actions } = play([
+      { type: 'select', stickerId: 5 },
+      down(500, 300, DAY(1, D.mon)),
+      move(380, 300),
+      up(380, 300),
+    ]);
+    expect(actions).toEqual([{ type: 'swipe', direction: 1 }]);
+    expect(actions.some((a) => a.type === 'place')).toBeFalsy();
+  });
+
+  it('置き場のマグネットからはスワイプしない（ドラッグになる）', () => {
+    const { state } = play([down(500, 300, TRAY(5)), move(380, 300)]);
+    expect(state.phase).toBe('dragging');
+  });
+
+  it('置いたマグネットからもスワイプしない', () => {
+    const { state } = play([down(500, 300, PLACED(3)), move(380, 300)]);
+    expect(state.phase).toBe('dragging');
+  });
+
+  it('スワイプ中の pointercancel は何も起こさない', () => {
+    const { state, actions } = play([
+      down(500, 300, DAY(1, D.mon)),
+      move(380, 300),
+      { type: 'pointercancel', pointerId: 1 },
+    ]);
+    expect(state.phase).toBe('idle');
+    expect(actions).toEqual([{ type: 'cancelDrag' }]);
+  });
+
+  it('dx / dy が記録される', () => {
+    const { state } = play([down(500, 300, DAY(1, D.mon)), move(380, 310)]);
+    expect(state.dx).toBe(-120);
+    expect(state.dy).toBe(10);
+  });
+
+  it('スワイプ後は状態が片付く', () => {
+    const { state } = play([down(500, 300, DAY(1, D.mon)), move(380, 300), up(380, 300)]);
+    expect(state.dx).toBe(0);
+    expect(state.source).toBeNull();
+  });
+});
+
+describe('drag: ゴミ箱', () => {
+  it('置き場のマグネットをゴミ箱へ落とすと整理の合図', () => {
+    const { actions } = play([down(10, 10, TRAY(5)), move(100, 500, TRASH), up(100, 500, TRASH)]);
+    expect(actions).toEqual([{ type: 'trashSticker', stickerId: 5 }]);
+  });
+
+  it('ゴミ箱モードでは置いたもののタップが「消す候補」の切り替えになる', () => {
+    const { actions } = play(
+      [down(100, 100, PLACED(3)), up(100, 100)],
+      { ...createDragState(), trashMode: true }
+    );
+    expect(actions).toEqual([{ type: 'toggleTrashPick', placeId: 3 }]);
+  });
+
+  it('ふつうのタップでは何も起こらない（うっかり変わらない）', () => {
+    const { actions, state } = play([down(100, 100, PLACED(3)), up(100, 100)]);
+    expect(actions).toHaveLength(0);
+    expect(state.phase).toBe('idle');
+  });
+
+  it('ゴミ箱モードでもドラッグして動かせる', () => {
+    const { actions } = play(
+      [down(100, 100, PLACED(3)), move(300, 100, DAY(1, D.fri)), up(300, 100, DAY(1, D.fri))],
+      { ...createDragState(), trashMode: true }
+    );
+    expect(actions).toEqual([{ type: 'movePlacement', placeId: 3, kidId: 1, day: D.fri }]);
+  });
+
+  it('Escape でゴミ箱モードから出る', () => {
+    const { state, actions } = play([{ type: 'trashmode', on: true }, { type: 'escape' }]);
+    expect(state.trashMode).toBeFalsy();
+    expect(actions).toEqual([{ type: 'exitTrashMode' }]);
+  });
+
+  it('外からモードを合わせるときは action を出さない（往復しない）', () => {
+    const on = play([{ type: 'trashmode', on: true }]);
+    expect(on.state.trashMode).toBeTruthy();
+    expect(on.actions).toHaveLength(0);
+    const off = play([{ type: 'trashmode', on: false }], on.state);
+    expect(off.state.trashMode).toBeFalsy();
+    expect(off.actions).toHaveLength(0);
+  });
+
+  it('同じ値なら状態も変えない', () => {
+    const state = { ...createDragState(), trashMode: true };
+    const result = dragReducer(state, { type: 'trashmode', on: true });
+    expect(result.state).toBe(state);
+  });
+
+  it('ゴミ箱モードは長押しで入る', () => {
+    const { state } = play([down(10, 10, PLACED(7)), { type: 'longpress', pointerId: 1 }]);
+    expect(state.trashMode).toBeTruthy();
+  });
+
+  it('ゴミ箱モード中も置き場のタップは選択', () => {
+    const { actions } = play([down(10, 10, TRAY(5)), up(10, 10)], {
+      ...createDragState(),
+      trashMode: true,
+    });
+    expect(actions).toEqual([{ type: 'selectSticker', stickerId: 5 }]);
+  });
+
+  it('ゴミ箱の当たり判定を DOM から読める', () => {
+    const holder = document.createElement('div');
+    holder.innerHTML = '<div data-drop-target="trash"><span>🗑</span></div>';
+    expect(parseTarget(holder.firstElementChild)).toEqual(TRASH);
+    expect(parseTarget(holder.querySelector('span'))).toEqual(TRASH);
+  });
+
+  it('sameTarget はゴミ箱も見分ける', () => {
+    expect(sameTarget(TRASH, { kind: 'trash' })).toBeTruthy();
+    expect(sameTarget(TRASH, { kind: 'tray' })).toBeFalsy();
+    expect(sameTarget(TRASH, DAY(1, 5))).toBeFalsy();
   });
 });
 

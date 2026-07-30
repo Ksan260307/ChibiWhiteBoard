@@ -11,7 +11,7 @@
 
 import { createCipher } from './crypto.js';
 import { createDefaultDb } from './soa.js';
-import { fromJSON, stringify } from './serialize.js';
+import { fromJSON, realWarnings, stringify } from './serialize.js';
 
 export const STATE_KEY = 'chibi-board/state';
 export const BROKEN_PREFIX = 'chibi-board/state.broken.';
@@ -214,12 +214,14 @@ export function createPersistence(options = {}) {
     const warnings = [];
     try {
       const db = fromJSON(text, warnings);
+      // 「古い形式から持ち上げた」は成功なので、お知らせには出さない
+      const dropped = realWarnings(warnings);
       return {
         ...base,
         db,
         status: 'loaded',
         warnings,
-        message: warnings.length ? `一部のデータを読み飛ばしました（${warnings.length}件）` : null,
+        message: dropped.length ? `一部のデータを読み飛ばしました（${dropped.length}件）` : null,
       };
     } catch (error) {
       const brokenKey = stash(raw);

@@ -15,8 +15,6 @@ import {
   reflowSlots,
   removePlacement,
   reorderPlacement,
-  setPlaceDone,
-  togglePlaceDone,
 } from '../src/store/soa.js';
 
 describe('soa/place: 置く', () => {
@@ -36,7 +34,6 @@ describe('soa/place: 置く', () => {
     expect(place.day).toBe(D.mon);
     expect(place.stickerId).toBe(school);
     expect(place.slot).toBe(0);
-    expect(place.done).toBeFalsy();
   });
 
   it('居ない子には置けない', () => {
@@ -103,12 +100,6 @@ describe('soa/place: 置く', () => {
     placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
     placeSticker(db, { kidId: kid, day: D.mon, stickerId: piano, slot: 99 });
     expect(listPlacements(db, kid, D.mon).map((item) => item.stickerId)).toEqual([school, piano]);
-  });
-
-  it('done を指定して置ける', () => {
-    const { db, kid, school } = makeDb();
-    const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school, done: true });
-    expect(getPlacement(db, id).done).toBeTruthy();
   });
 
   it('1 日の上限まで置ける', () => {
@@ -217,47 +208,31 @@ describe('soa/place: 読み出し', () => {
   });
 });
 
-describe('soa/place: 完了フラグ', () => {
-  it('トグルできる', () => {
+describe('soa/place: 「できた」の印は持たない', () => {
+  it('place に done 列は無い', async () => {
+    const { TABLE_SPECS } = await import('../src/store/soa.js');
+    expect(TABLE_SPECS.place.done).toBe(undefined);
+  });
+
+  it('配置に done は出てこない', () => {
     const { db, kid, school } = makeDb();
     const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
-    expect(togglePlaceDone(db, id)).toBeTruthy();
-    expect(getPlacement(db, id).done).toBeTruthy();
-    togglePlaceDone(db, id);
-    expect(getPlacement(db, id).done).toBeFalsy();
+    expect('done' in getPlacement(db, id)).toBeFalsy();
+    expect('done' in listPlacements(db, kid, D.mon)[0]).toBeFalsy();
   });
 
-  it('明示的に設定できる', () => {
+  it('done を渡しても無視される', () => {
     const { db, kid, school } = makeDb();
-    const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
-    setPlaceDone(db, id, true);
-    expect(getPlacement(db, id).done).toBeTruthy();
-    setPlaceDone(db, id, true);
-    expect(getPlacement(db, id).done).toBeTruthy();
-    setPlaceDone(db, id, false);
-    expect(getPlacement(db, id).done).toBeFalsy();
+    const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school, done: true });
+    expect(id).toBeGreaterThan(0);
+    expect(getPlacement(db, id).done).toBe(undefined);
+    assertInvariants(db);
   });
 
-  it('居ない配置には効かない', () => {
-    const { db } = makeDb();
-    expect(togglePlaceDone(db, 999)).toBeFalsy();
-  });
-
-  it('完了フラグは listPlacements に出る', () => {
-    const { db, kid, school } = makeDb();
-    const id = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
-    togglePlaceDone(db, id);
-    expect(listPlacements(db, kid, D.mon)[0].done).toBeTruthy();
-  });
-
-  it('完了は他の配置に影響しない', () => {
-    const { db, kid, school, piano } = makeDb();
-    const a = placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
-    placeSticker(db, { kidId: kid, day: D.mon, stickerId: piano });
-    togglePlaceDone(db, a);
-    const items = listPlacements(db, kid, D.mon);
-    expect(items[0].done).toBeTruthy();
-    expect(items[1].done).toBeFalsy();
+  it('切り替えの関数も無くなっている', async () => {
+    const soa = await import('../src/store/soa.js');
+    expect(soa.togglePlaceDone).toBe(undefined);
+    expect(soa.setPlaceDone).toBe(undefined);
   });
 });
 
