@@ -123,7 +123,17 @@ function runKeyTx(idb, mode, work) {
 export function createIdbKeyStore() {
   /** @type {Promise<IDBDatabase>|null} */
   let handle = null;
-  const db = () => (handle ??= openKeyDb());
+  const db = () => {
+    if (!handle) {
+      // 失敗した Promise を握り続けると、その後ずっと開けなくなる。
+      // 一度きりの失敗なら次の呼び出しでやり直せるように捨てる。
+      handle = openKeyDb().catch((error) => {
+        handle = null;
+        throw error;
+      });
+    }
+    return handle;
+  };
   return {
     async get() {
       const idb = await db();

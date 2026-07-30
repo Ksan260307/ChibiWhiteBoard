@@ -106,6 +106,17 @@ describe('editor: 新規作成', () => {
     cleanupContainers();
   });
 
+  it('自由入力の maxlength は連結絵文字を切らない長さ', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    const input = pick(editor.panel, '.editor__emoji-input');
+    const family = '👨‍👩‍👧‍👦';
+    expect(Number(input.getAttribute('maxlength'))).toBeGreaterThanOrEqual(family.length);
+    type(input, family);
+    expect(editor.draft.emoji).toBe(family);
+    cleanupContainers();
+  });
+
   it('ラベルを打つとプレビューに出る', () => {
     const { db } = makeDb();
     const { editor } = open(db);
@@ -206,6 +217,37 @@ describe('editor: 保存', () => {
     click(pick(editor.panel, `[data-action="pick-owner"][data-kid-id="${kidB}"]`));
     click(pick(editor.panel, '[data-action="save"]'));
     expect(getSticker(db, done[0]).kidId).toBe(kidB);
+    cleanupContainers();
+  });
+
+  it('選んだ色を覚えて次の既定になる', () => {
+    const { db } = makeDb();
+    const first = open(db);
+    click(pick(first.editor.panel, '[data-action="pick-emoji"]'));
+    click(pickAll(first.editor.panel, '[data-action="pick-color"]')[8]);
+    click(pick(first.editor.panel, '[data-action="save"]'));
+    expect(db.settings.lastColor).toBe(8);
+
+    const second = open(db);
+    expect(second.editor.draft.color).toBe(8);
+    expect(pickAll(second.editor.panel, '[data-action="pick-color"]')[8].classList.contains('is-active')).toBeTruthy();
+    cleanupContainers();
+  });
+
+  it('編集のときは覚えた色ではなく今の色から始まる', () => {
+    const { db, piano } = makeDb();
+    db.settings.lastColor = 3;
+    const { editor } = open(db, { stickerId: piano });
+    expect(editor.draft.color).toBe(9);
+    cleanupContainers();
+  });
+
+  it('保存しなければ色は覚えない', () => {
+    const { db } = makeDb();
+    const { editor } = open(db);
+    click(pickAll(editor.panel, '[data-action="pick-color"]')[7]);
+    click(pick(editor.panel, '[data-action="cancel"]'));
+    expect(db.settings.lastColor).toBe(0);
     cleanupContainers();
   });
 

@@ -232,6 +232,27 @@ describe('render/month: ドロップ先と再描画', () => {
     cleanupContainers();
   });
 
+  it('1 日に上限まで置いてもセルからはみ出さない', () => {
+    const { db, kid, school } = makeDb();
+    for (let i = 0; i < MAX_PER_DAY; i++) placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
+    const cells = pickAll(draw(db), '.month__cell');
+    const monday = cells.find((cell) => Number(cell.dataset.day) === D.mon);
+    expect(pickAll(monday, '.token')).toHaveLength(MONTH_VISIBLE);
+    expect(pick(monday, '.month__more').textContent).toBe(`+${MAX_PER_DAY - MONTH_VISIBLE}`);
+    expect(Number(monday.dataset.count)).toBe(MAX_PER_DAY);
+    cleanupContainers();
+  });
+
+  it('隠れた分は日をタップして週表示で見る想定（count が残る）', () => {
+    const { db, kid, school } = makeDb();
+    for (let i = 0; i < MAX_PER_DAY; i++) placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
+    const cells = pickAll(draw(db), '.month__cell');
+    const monday = cells.find((cell) => Number(cell.dataset.day) === D.mon);
+    expect(monday.dataset.dragSource).toBe('day');
+    expect(monday.getAttribute('aria-label')).toContain(`${MAX_PER_DAY}件`);
+    cleanupContainers();
+  });
+
   it('予定が空でも 42 セル出る', () => {
     const { db } = makeDb();
     expect(pickAll(draw(db), '.month__cell')).toHaveLength(42);

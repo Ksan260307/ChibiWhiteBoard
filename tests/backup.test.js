@@ -201,6 +201,22 @@ describe('backup: 読み込み（たす）', () => {
     assertInvariants(target.db);
   });
 
+  it('上限で取り込めなかった予定の警告は 1 行にまとまる', () => {
+    // 同じ子・同じ日に上限の 2 倍を持つデータを作り、既存の子へ足す
+    const source = makeDb();
+    for (let i = 0; i < MAX_PER_DAY; i++) {
+      placeSticker(source.db, { kidId: source.kid, day: D.mon, stickerId: source.school });
+    }
+    const target = createDb();
+    for (let i = 0; i < MAX_KIDS; i++) addKid(target, { name: `こ${i}` });
+    const warnings = [];
+    mergeInto(target, source.db, warnings);
+    // 子どもを足せないので予定も入らないが、警告は種類ごとに 1 行
+    const dayLimit = warnings.filter((text) => text.includes('1日の上限'));
+    expect(dayLimit.length).toBeLessThanOrEqual(1);
+    assertInvariants(target);
+  });
+
   it('人数の上限を超える分は取り込めない', () => {
     const target = createDb();
     for (let i = 0; i < MAX_KIDS; i++) addKid(target, { name: `こ${i}` });

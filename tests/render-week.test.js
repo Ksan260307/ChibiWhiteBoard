@@ -124,6 +124,25 @@ describe('render/week: 装飾', () => {
     cleanupContainers();
   });
 
+  it('上限まで置くと data-count が 10 になる（CSS が縮める合図）', () => {
+    const { db, kid, school } = makeDb();
+    for (let i = 0; i < MAX_PER_DAY; i++) placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
+    const cell = pickAll(draw(db), '.week__cell')[0];
+    expect(cell.dataset.count).toBe(String(MAX_PER_DAY));
+    expect(pickAll(cell, '.token')).toHaveLength(MAX_PER_DAY);
+    cleanupContainers();
+  });
+
+  it('data-count は 0 から上限まで正しく出る', () => {
+    const { db, kid, school } = makeDb();
+    for (let n = 0; n <= MAX_PER_DAY; n++) {
+      if (n > 0) placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });
+      const cell = pickAll(draw(db), '.week__cell')[0];
+      expect(cell.dataset.count).toBe(String(n));
+    }
+    cleanupContainers();
+  });
+
   it('いっぱいの日に is-full が付く', () => {
     const { db, kid, school } = makeDb();
     for (let i = 0; i < MAX_PER_DAY; i++) placeSticker(db, { kidId: kid, day: D.mon, stickerId: school });

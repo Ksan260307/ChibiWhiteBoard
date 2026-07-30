@@ -19,7 +19,9 @@ import { exportText } from '../src/store/backup.js';
 import {
   ALL_KIDS,
   MAX_KIDS,
+  MAX_PER_DAY,
   MAX_STICKERS,
+  THEMES,
   addKid,
   addSticker,
   createDb,
@@ -27,6 +29,7 @@ import {
   isValidEmoji,
   listKids,
   listStickers,
+  setTheme,
 } from '../src/store/soa.js';
 
 /* ================================================================ *
@@ -80,6 +83,13 @@ describe('token: 見た目', () => {
   it('読み上げラベルはラベル優先', () => {
     expect(renderToken({ emoji: '🏫', label: 'ようちえん' }).getAttribute('aria-label')).toBe('ようちえん');
     expect(renderToken({ emoji: '🏫' }).getAttribute('aria-label')).toBe('🏫');
+  });
+
+  it('できたものは読み上げでも分かる', () => {
+    expect(renderToken({ emoji: '🏫', label: 'ようちえん', done: true }).getAttribute('aria-label')).toBe(
+      'ようちえん（できた）'
+    );
+    expect(renderToken({ emoji: '🏫', done: true }).getAttribute('aria-label')).toBe('🏫（できた）');
   });
 
   it('dataset を足せる', () => {
@@ -332,7 +342,89 @@ function openPanel(db, options = {}) {
   return { panel, changes, mount };
 }
 
+describe('settings: テーマカラー', () => {
+  it('10 種類の見本が出る', () => {
+    const { db } = makeFilledDb();
+    const { panel } = openPanel(db);
+    expect(pickAll(panel.panel, '[data-action="pick-theme"]')).toHaveLength(THEMES.length);
+    cleanupContainers();
+  });
+
+  it('見本に名前が入っている', () => {
+    const { db } = makeFilledDb();
+    const { panel } = openPanel(db);
+    const names = pickAll(panel.panel, '.settings__theme-name').map((n) => n.textContent);
+    expect(names).toEqual(THEMES.map((theme) => theme.name));
+    cleanupContainers();
+  });
+
+  it('見本のボタン自身に data-theme が付く（色が実物と一致する）', () => {
+    const { db } = makeFilledDb();
+    const { panel } = openPanel(db);
+    const ids = pickAll(panel.panel, '[data-action="pick-theme"]').map((n) => n.getAttribute('data-theme'));
+    expect(ids).toEqual(THEMES.map((theme) => theme.id));
+    cleanupContainers();
+  });
+
+  it('いまのテーマに印が付く', () => {
+    const { db } = makeFilledDb();
+    setTheme(db, 'mint');
+    const { panel } = openPanel(db);
+    const active = pickAll(panel.panel, '.settings__theme.is-active');
+    expect(active).toHaveLength(1);
+    expect(active[0].dataset.value).toBe('mint');
+    expect(active[0].getAttribute('aria-pressed')).toBe('true');
+    cleanupContainers();
+  });
+
+  it('選ぶと DB が変わる', () => {
+    const { db } = makeFilledDb();
+    const { panel, changes } = openPanel(db);
+    click(pick(panel.panel, '[data-action="pick-theme"][data-value="sakura"]'));
+    expect(db.settings.theme).toBe('sakura');
+    expect(changes.length).toBeGreaterThan(0);
+    cleanupContainers();
+  });
+
+  it('選ぶと onTheme が呼ばれる', () => {
+    const { db } = makeFilledDb();
+    const seen = [];
+    const { panel } = openPanel(db, { onTheme: (id) => seen.push(id) });
+    click(pick(panel.panel, '[data-action="pick-theme"][data-value="sky"]'));
+    expect(seen).toEqual(['sky']);
+    cleanupContainers();
+  });
+
+  it('どのテーマも選べる', () => {
+    const { db } = makeFilledDb();
+    const { panel } = openPanel(db);
+    for (const theme of THEMES) {
+      click(pick(panel.panel, `[data-action="pick-theme"][data-value="${theme.id}"]`));
+      expect(db.settings.theme).toBe(theme.id);
+    }
+    cleanupContainers();
+  });
+
+  it('選び直すと印が移る', () => {
+    const { db } = makeFilledDb();
+    const { panel } = openPanel(db);
+    click(pick(panel.panel, '[data-action="pick-theme"][data-value="gray"]'));
+    expect(pick(panel.panel, '.settings__theme.is-active').dataset.value).toBe('gray');
+    click(pick(panel.panel, '[data-action="pick-theme"][data-value="mocha"]'));
+    expect(pick(panel.panel, '.settings__theme.is-active').dataset.value).toBe('mocha');
+    cleanupContainers();
+  });
+});
+
 describe('settings: 設定パネル', () => {
+  it('自動保存のことが書いてある', () => {
+    const { db } = makeFilledDb();
+    const { panel } = openPanel(db);
+    expect(panel.panel.textContent).toContain('自動で 保存');
+    expect(panel.panel.textContent).toContain(`${MAX_PER_DAY}こまで`);
+    cleanupContainers();
+  });
+
   it('週のはじまりを変えられる', () => {
     const { db } = makeFilledDb();
     const { panel, changes } = openPanel(db);
