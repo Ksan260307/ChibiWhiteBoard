@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "chibi-board",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["scripts/dev-server.py", "8123"],
+      "port": 8123
+    }
+  ]
+}

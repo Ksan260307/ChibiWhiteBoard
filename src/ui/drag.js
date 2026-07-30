@@ -1,0 +1,430 @@
+/**
+ * タップ配置とドラッグ配置。
+ *
+ * 「指の動きの解釈」と「DOM いじり」を分ける:
+ *   - dragReducer(state, event) は純関数。座標と種類だけを見て、次の状態と
+ *     「やりたいこと(action)」を返す。テストはこれを直接叩く。
+ *   - attachDrag() は Pointer Events を上の event に変換し、ゴースト要素を
+ *     指に追従させるだけの薄い層。
+ *
+ * 操作の意図:
+ *   タップ選択 → 日をタップ  … 子どもでも確実に置ける主動線
+ *   ドラッグ                … 大人が素早く動かす動線
+ *   置き場へ戻す            … 削除
+ *   置いたものをタップ      … 「できた！」
+ *   長押し                  … 編集（置き場） / 削除（カレンダー上）
+ */
+
+import { closest } from '../util/dom.js';
+
+/** これ以上動いたらドラッグ。指はわずかに動くので 0 にはできない。 */
+export const DRAG_THRESHOLD = 8;
+/** 長押しと判定するまでの時間 */
+export const LONG_PRESS_MS = 550;
+
+/**
+ * @typedef {{kind:'tray', stickerId:number} | {kind:'placed', placeId:number} | {kind:'day', kidId:number, day:number}} DragSource
+ * @typedef {{kind:'day', kidId:number, day:number} | {kind:'tray'}} DropTarget
+ */
+
+/**
+ * @returns {any}
+ */
+export function createDragState() {
+  return {
+    phase: /** @type {'idle'|'pressing'|'dragging'} */ ('idle'),
+    pointerId: /** @type {number|null} */ (null),
+    source: /** @type {DragSource|null} */ (null),
+    startX: 0,
+    startY: 0,
+    x: 0,
+    y: 0,
+    moved: false,
+    target: /** @type {DropTarget|null} */ (null),
+    /** タップで選ばれている置き場のオブジェクト（ドラッグとは独立に保つ） */
+    selectedStickerId: 0,
+  };
+}
+
+function reset(state) {
+  return {
+    ...state,
+    phase: 'idle',
+    pointerId: null,
+    source: null,
+    moved: false,
+    target: null,
+    startX: 0,
+    startY: 0,
+    x: 0,
+    y: 0,
+  };
+}
+
+function distance(ax, ay, bx, by) {
+  return Math.hypot(ax - bx, ay - by);
+}
+
+/**
+ * 指の操作を解釈する純関数。
+ *
+ * @param {any} state
+ * @param {any} event
+ * @returns {{state: any, actions: any[]}}
+ */
+export function dragReducer(state, event) {
+  const actions = [];
+  switch (event.type) {
+    case 'pointerdown': {
+      // すでに 1 本の指が仕事をしているなら 2 本目は無視する
+      if (state.phase !== 'idle' && state.pointerId !== event.pointerId) return { state, actions };
+      if (!event.source) return { state, actions };
+      return {
+        state: {
+          ...state,
+          phase: 'pressing',
+          pointerId: event.pointerId,
+          source: event.source,
+          startX: event.x,
+          startY: event.y,
+          x: event.x,
+          y: event.y,
+          moved: false,
+          target: null,
+        },
+        actions,
+      };
+    }
+
+    case 'pointermove': {
+      if (state.phase === 'idle' || state.pointerId !== event.pointerId) return { state, actions };
+      const moved = distance(event.x, event.y, state.startX, state.startY) > DRAG_THRESHOLD;
+      // 日付セルは押しても動かさない（誤ドラッグ防止）
+      const draggable = state.source && (state.source.kind === 'tray' || state.source.kind === 'placed');
+      const phase = moved && draggable ? 'dragging' : state.phase;
+      return {
+        state: {
+          ...state,
+          phase,
+          x: event.x,
+          y: event.y,
+          moved: state.moved || moved,
+          target: phase === 'dragging' ? event.target || null : state.target,
+        },
+        actions,
+      };
+    }
+
+    case 'longpress': {
+      if (state.phase !== 'pressing' || state.pointerId !== event.pointerId) return { state, actions };
+      const source = state.source;
+      if (source.kind === 'tray') actions.push({ type: 'editSticker', stickerId: source.stickerId });
+      else if (source.kind === 'placed') actions.push({ type: 'removePlacement', placeId: source.placeId });
+      else if (source.kind === 'day') actions.push({ type: 'requestClearDay', kidId: source.kidId, day: source.day });
+      return { state: reset(state), actions };
+    }
+
+    case 'pointerup': {
+      if (state.phase === 'idle' || state.pointerId !== event.pointerId) return { state, actions };
+      const source = state.source;
+      const target = event.target || state.target || null;
+
+      if (state.phase === 'pressing') {
+        // タップ
+        if (source.kind === 'tray') {
+          if (state.selectedStickerId === source.stickerId) {
+            actions.push({ type: 'deselect' });
+            return { state: { ...reset(state), selectedStickerId: 0 }, actions };
+          }
+          actions.push({ type: 'selectSticker', stickerId: source.stickerId });
+          return { state: { ...reset(state), selectedStickerId: source.stickerId }, actions };
+        }
+        if (source.kind === 'placed') {
+          actions.push({ type: 'toggleDone', placeId: source.placeId });
+          return { state: reset(state), actions };
+        }
+        // 日付セルのタップ
+        if (state.selectedStickerId) {
+          actions.push({
+            type: 'place',
+            stickerId: state.selectedStickerId,
+            kidId: source.kidId,
+            day: source.day,
+          });
+          // 選択は保ったまま。続けて別の日にも置ける。
+          return { state: reset(state), actions };
+        }
+        actions.push({ type: 'openDay', kidId: source.kidId, day: source.day });
+        return { state: reset(state), actions };
+      }
+
+      // ドラッグ終了
+      if (!target) {
+        actions.push({ type: 'cancelDrag' });
+        return { state: reset(state), actions };
+      }
+      if (source.kind === 'tray') {
+        if (target.kind === 'day') {
+          actions.push({ type: 'place', stickerId: source.stickerId, kidId: target.kidId, day: target.day });
+        } else {
+          actions.push({ type: 'cancelDrag' });
+        }
+        return { state: { ...reset(state), selectedStickerId: 0 }, actions };
+      }
+      if (source.kind === 'placed') {
+        if (target.kind === 'day') {
+          actions.push({ type: 'movePlacement', placeId: source.placeId, kidId: target.kidId, day: target.day });
+        } else if (target.kind === 'tray') {
+          actions.push({ type: 'removePlacement', placeId: source.placeId });
+        } else {
+          actions.push({ type: 'cancelDrag' });
+        }
+        return { state: reset(state), actions };
+      }
+      return { state: reset(state), actions };
+    }
+
+    case 'pointercancel': {
+      if (state.phase === 'idle') return { state, actions };
+      if (state.pointerId !== event.pointerId) return { state, actions };
+      actions.push({ type: 'cancelDrag' });
+      return { state: reset(state), actions };
+    }
+
+    case 'escape': {
+      if (state.phase !== 'idle') actions.push({ type: 'cancelDrag' });
+      if (state.selectedStickerId) actions.push({ type: 'deselect' });
+      return { state: { ...reset(state), selectedStickerId: 0 }, actions };
+    }
+
+    case 'clearselection': {
+      if (!state.selectedStickerId) return { state, actions };
+      actions.push({ type: 'deselect' });
+      return { state: { ...state, selectedStickerId: 0 }, actions };
+    }
+
+    case 'select': {
+      // 外から（例えばオブジェクト作成直後に）選択させる
+      const stickerId = Number(event.stickerId) || 0;
+      return { state: { ...state, selectedStickerId: stickerId }, actions };
+    }
+
+    default:
+      return { state, actions };
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * DOM ↔ 状態機械のつなぎ
+ * ------------------------------------------------------------------ */
+
+/**
+ * 要素からドラッグ元を読む。
+ * @param {Element|null} node
+ * @returns {DragSource|null}
+ */
+export function parseSource(node) {
+  const host = closest(node, '[data-drag-source]');
+  if (!host) return null;
+  const kind = host.dataset.dragSource;
+  if (kind === 'tray') {
+    const stickerId = Number(host.dataset.stickerId);
+    return stickerId ? { kind: 'tray', stickerId } : null;
+  }
+  if (kind === 'placed') {
+    const placeId = Number(host.dataset.placeId);
+    return placeId ? { kind: 'placed', placeId } : null;
+  }
+  if (kind === 'day') {
+    const kidId = Number(host.dataset.kidId);
+    const day = Number(host.dataset.day);
+    if (!kidId || !Number.isFinite(day)) return null;
+    return { kind: 'day', kidId, day };
+  }
+  return null;
+}
+
+/**
+ * 要素からドロップ先を読む。
+ * @param {Element|null} node
+ * @returns {DropTarget|null}
+ */
+export function parseTarget(node) {
+  const host = closest(node, '[data-drop-target]');
+  if (!host) return null;
+  const kind = host.dataset.dropTarget;
+  if (kind === 'day') {
+    const kidId = Number(host.dataset.kidId);
+    const day = Number(host.dataset.day);
+    if (!kidId || !Number.isFinite(day)) return null;
+    return { kind: 'day', kidId, day };
+  }
+  if (kind === 'tray') return { kind: 'tray' };
+  return null;
+}
+
+/**
+ * Pointer Events を状態機械につなぐ。
+ *
+ * @param {HTMLElement} root
+ * @param {{
+ *   onAction: (action: any, state: any) => void,
+ *   onStateChange?: (state: any) => void,
+ *   makeGhost?: (source: DragSource) => HTMLElement|null,
+ *   hitTest?: (x: number, y: number) => DropTarget|null,
+ *   longPressMs?: number,
+ * }} handlers
+ */
+export function attachDrag(root, handlers) {
+  let state = createDragState();
+  let ghost = null;
+  let longPressTimer = null;
+  /** @type {DropTarget|null} */
+  let hoverTarget = null;
+
+  const longPressMs = handlers.longPressMs ?? LONG_PRESS_MS;
+  const hitTest =
+    handlers.hitTest ||
+    ((x, y) => {
+      const under = document.elementFromPoint(x, y);
+      return parseTarget(under);
+    });
+
+  function dispatch(event) {
+    const result = dragReducer(state, event);
+    const changed = result.state !== state;
+    state = result.state;
+    for (const action of result.actions) handlers.onAction(action, state);
+    if (changed && handlers.onStateChange) handlers.onStateChange(state);
+    return result;
+  }
+
+  function clearLongPress() {
+    if (longPressTimer !== null) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+
+  function removeGhost() {
+    if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    ghost = null;
+  }
+
+  function paintHover(target) {
+    if (sameTarget(hoverTarget, target)) return;
+    hoverTarget = target;
+    for (const node of root.querySelectorAll('.is-drop-hover')) node.classList.remove('is-drop-hover');
+    if (!target) return;
+    const selector =
+      target.kind === 'day'
+        ? `[data-drop-target="day"][data-kid-id="${target.kidId}"][data-day="${target.day}"]`
+        : '[data-drop-target="tray"]';
+    const node = root.querySelector(selector) || document.querySelector(selector);
+    if (node) node.classList.add('is-drop-hover');
+  }
+
+  function onPointerDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const source = parseSource(event.target);
+    if (!source) return;
+    const before = state.phase;
+    dispatch({ type: 'pointerdown', pointerId: event.pointerId, x: event.clientX, y: event.clientY, source });
+    if (state.phase === 'pressing' && before === 'idle') {
+      try {
+        event.target.setPointerCapture?.(event.pointerId);
+      } catch (error) {
+        /* 対応していない環境は無視 */
+      }
+      clearLongPress();
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        dispatch({ type: 'longpress', pointerId: event.pointerId });
+        removeGhost();
+        paintHover(null);
+      }, longPressMs);
+    }
+  }
+
+  function onPointerMove(event) {
+    if (state.phase === 'idle' || state.pointerId !== event.pointerId) return;
+    const target = hitTest(event.clientX, event.clientY);
+    const wasDragging = state.phase === 'dragging';
+    dispatch({ type: 'pointermove', pointerId: event.pointerId, x: event.clientX, y: event.clientY, target });
+    if (state.phase !== 'dragging') return;
+    if (!wasDragging) {
+      clearLongPress();
+      if (handlers.makeGhost) {
+        ghost = handlers.makeGhost(state.source);
+        if (ghost) {
+          ghost.classList.add('drag-ghost');
+          document.body.appendChild(ghost);
+        }
+      }
+    }
+    if (ghost) {
+      ghost.style.left = `${event.clientX}px`;
+      ghost.style.top = `${event.clientY}px`;
+    }
+    paintHover(target);
+    event.preventDefault();
+  }
+
+  function onPointerUp(event) {
+    if (state.phase === 'idle' || state.pointerId !== event.pointerId) return;
+    clearLongPress();
+    const target = state.phase === 'dragging' ? hitTest(event.clientX, event.clientY) : null;
+    dispatch({ type: 'pointerup', pointerId: event.pointerId, x: event.clientX, y: event.clientY, target });
+    removeGhost();
+    paintHover(null);
+  }
+
+  function onPointerCancel(event) {
+    clearLongPress();
+    dispatch({ type: 'pointercancel', pointerId: event.pointerId });
+    removeGhost();
+    paintHover(null);
+  }
+
+  function onKeyDown(event) {
+    if (event.key !== 'Escape') return;
+    clearLongPress();
+    dispatch({ type: 'escape' });
+    removeGhost();
+    paintHover(null);
+  }
+
+  root.addEventListener('pointerdown', onPointerDown);
+  root.addEventListener('pointermove', onPointerMove);
+  root.addEventListener('pointerup', onPointerUp);
+  root.addEventListener('pointercancel', onPointerCancel);
+  window.addEventListener('keydown', onKeyDown);
+
+  return {
+    get state() {
+      return state;
+    },
+    dispatch,
+    destroy() {
+      clearLongPress();
+      removeGhost();
+      root.removeEventListener('pointerdown', onPointerDown);
+      root.removeEventListener('pointermove', onPointerMove);
+      root.removeEventListener('pointerup', onPointerUp);
+      root.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('keydown', onKeyDown);
+    },
+  };
+}
+
+/**
+ * @param {DropTarget|null} a
+ * @param {DropTarget|null} b
+ */
+export function sameTarget(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'day' && b.kind === 'day') return a.kidId === b.kidId && a.day === b.day;
+  return true;
+}
